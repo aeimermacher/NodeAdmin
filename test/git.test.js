@@ -1,8 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { pullCheckout, readRepository, setRepository } from '../src/git.js';
+import { promisify } from 'node:util';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { cloneCheckout, pullCheckout, readRepository, setRepository } from '../src/git.js';
 
 function checkout({ dirty = '', url = 'https://github.com/owner/app.git', failure, remote = 'origin', remotes = ['origin'] } = {}) {
   const calls = [];
@@ -178,4 +182,75 @@ test('missing Git executable and missing working directory have different diagno
   const missingDirectory = fileURLToPath(new URL('../test/nonexistent-checkout/', import.meta.url));
   await assert.rejects(readRepository(missingDirectory, { run }),
     (error) => error.status === 400 && /does not exist/.test(error.message));
+});
+
+test('cloning validates the URL and destination before running Git', async (context) => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'nodeadmin-clone-'));
+  context.after(() => fs.rm(directory, { recursive: true, force: true }));
+  const { calls, run } = checkout();
+  for (const url of ['', null, 'https://secret@github.com/owner/app.git', 'file:///tmp/repo', '--upload-pack=command']) {
+    await assert.rejects(cloneCheckout(path.join(directory, 'new'), url, { run }),
+      (error) => error.status === 400);
+  }
+  await fs.writeFile(path.join(directory, 'keep.txt'), 'keep');
+  await assert.rejects(cloneCheckout(directory, 'https://github.com/owner/app.git', { run }),
+    (error) => error.status === 409 && /must be empty/.test(error.message));
+  assert.equal(await fs.readFile(path.join(directory, 'keep.txt'), 'utf8'), 'keep');
+  assert.equal(calls.length, 0);
+});
+
+test('cloning creates parents and reuses scoped HTTPS and SSH authentication', async (context) => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'nodeadmin-clone-'));
+  context.after(() => fs.rm(directory, { recursive: true, force: true }));
+  for (const url of ['https://github.com/owner/app.git', 'git@github.com:owner/app.git']) {
+    const { calls, run } = checkout();
+    const destination = path.join(directory, 'parent', 'app');
+    await cloneCheckout(destination, url, { run, token: 'test-secret' });
+    assert.ok((await fs.stat(path.dirname(destination))).isDirectory());
+    const call = calls[0];
+    assert.equal(calls.length, 1);
+    assert.equal(call.command, 'git');
+    assert.deepEqual(call.args.slice(-4), ['clone', '--', url, destination]);
+    assert.equal(call.options.cwd, path.dirname(destination));
+    assert.equal(call.options.timeout, 120000);
+    assert.equal(call.options.env.GIT_TERMINAL_PROMPT, '0');
+    assert.equal(call.options.env.GIT_SSH_COMMAND, 'ssh -o BatchMode=yes');
+    assert.ok(!call.args.join(' ').includes('test-secret'));
+    assert.equal(call.options.env.GITHUB_TOKEN, url.startsWith('https:') ? 'test-secret' : undefined);
+    assert.equal(call.args.includes('credential.helper='), url.startsWith('https:'));
+  }
+});
+
+test('clone failures are explicit without exposing credentials or Git output', async (context) => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'nodeadmin-clone-'));
+  context.after(() => fs.rm(directory, { recursive: true, force: true }));
+  const { run } = checkout({ failure: 'clone' });
+  await assert.rejects(cloneCheckout(path.join(directory, 'app'), 'https://github.com/owner/app.git', { run }),
+    (error) => error.status === 409 && /Git clone failed/.test(error.message) && !error.message.includes('secret'));
+});
+
+test('a real initial clone checks out files and configures the default branch upstream', async (context) => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'nodeadmin-clone-'));
+  context.after(() => fs.rm(directory, { recursive: true, force: true }));
+  const exec = promisify(execFile);
+  const source = path.join(directory, 'source');
+  await fs.mkdir(source);
+  await exec('git', ['init', '--initial-branch=main', source]);
+  await fs.writeFile(path.join(source, 'server.js'), 'console.log("hello");\n');
+  await exec('git', ['add', 'server.js'], { cwd: source });
+  await exec('git', ['-c', 'user.name=NodeAdmin Test', '-c', 'user.email=test@example.com',
+    '-c', 'commit.gpgsign=false', 'commit', '-m', 'Initial commit'], { cwd: source });
+  // Redirect the validated GitHub URL locally so this exercises Git without network access.
+  const url = 'https://github.com/owner/app.git';
+  const run = (command, args, options) => exec(command, ['-c', `url.${source}.insteadOf=${url}`, ...args], options);
+  for (const existing of [false, true]) {
+    const destination = path.join(directory, existing ? 'empty' : 'new', 'app');
+    if (existing) await fs.mkdir(destination, { recursive: true });
+    await cloneCheckout(destination, url, { run, token: '' });
+    assert.equal((await fs.readFile(path.join(destination, 'server.js'), 'utf8')).replace(/\r\n/g, '\n'),
+      'console.log("hello");\n');
+    assert.equal((await exec('git', ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{upstream}'],
+      { cwd: destination })).stdout.trim(), 'origin/main');
+    assert.equal((await readRepository(destination)).repository, url);
+  }
 });

@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import fs from 'node:fs/promises';
+import path from 'node:path';
 
 const exec = promisify(execFile);
 const credentialHelper = fileURLToPath(new URL('../scripts/git-credential.js', import.meta.url));
@@ -91,6 +92,39 @@ export async function setRepository(workingDirectory, repository, { run = exec }
   return { remote, repository: url };
 }
 
+function remoteAuthentication(env, https, token) {
+  const args = [];
+  const authEnv = { ...env };
+  if (https && token) {
+    const shellQuote = (value) => `'${value.replace(/'/g, "'\\''")}'`;
+    args.push('-c', 'credential.helper=', '-c', `credential.helper=!${shellQuote(process.execPath)} ${shellQuote(credentialHelper)}`);
+    authEnv.GITHUB_TOKEN = token;
+  }
+  return { args, env: authEnv };
+}
+
+export async function cloneCheckout(workingDirectory, repository, { run = exec, token = process.env.GITHUB_TOKEN } = {}) {
+  const { url, https } = validateRepository(repository);
+  if (!workingDirectory || !path.isAbsolute(workingDirectory)) fail(400, 'Working directory must be an absolute path');
+  try {
+    const entries = await fs.readdir(workingDirectory);
+    if (entries.length) fail(409, 'Working directory must be empty to clone a repository');
+  } catch (error) {
+    if (error.code === 'ENOTDIR') fail(400, 'Working directory must be a directory');
+    if (error.code === 'EACCES' || error.code === 'EPERM') {
+      fail(403, 'The NodeAdmin account lacks permission to access the clone destination');
+    }
+    if (error.code !== 'ENOENT') throw error;
+  }
+  const parent = path.dirname(workingDirectory);
+  await fs.mkdir(parent, { recursive: true });
+  const { git, env } = gitRunner(parent, run);
+  const auth = remoteAuthentication(env, https, token);
+  await git([...auth.args, 'clone', '--', url, workingDirectory],
+    'Git clone failed. Check that the destination is empty, network access and GitHub credentials (SSH deploy key or GITHUB_TOKEN)',
+    { env: auth.env });
+}
+
 export async function pullCheckout(workingDirectory, { run = exec, token = process.env.GITHUB_TOKEN } = {}) {
   const { git, env } = gitRunner(workingDirectory, run);
   await git(['rev-parse', '--show-toplevel'], 'Working directory is not a Git checkout, or Git is unavailable');
@@ -100,15 +134,9 @@ export async function pullCheckout(workingDirectory, { run = exec, token = proce
   const url = await git(['remote', 'get-url', remote], 'Cannot read the upstream remote URL');
   const { https } = validateRepository(url);
 
-  const authArgs = [];
-  const fetchEnv = { ...env };
-  if (https && token) {
-    const shellQuote = (value) => `'${value.replace(/'/g, "'\\''")}'`;
-    authArgs.push('-c', 'credential.helper=', '-c', `credential.helper=!${shellQuote(process.execPath)} ${shellQuote(credentialHelper)}`);
-    fetchEnv.GITHUB_TOKEN = token;
-  }
-  await git([...authArgs, 'fetch', '--no-tags', remote, ref],
-    'Git fetch failed. Check network access and GitHub credentials (SSH deploy key or GITHUB_TOKEN)', { env: fetchEnv });
+  const auth = remoteAuthentication(env, https, token);
+  await git([...auth.args, 'fetch', '--no-tags', remote, ref],
+    'Git fetch failed. Check network access and GitHub credentials (SSH deploy key or GITHUB_TOKEN)', { env: auth.env });
   await git(['merge-base', '--is-ancestor', 'HEAD', 'FETCH_HEAD'],
     'Local history is ahead of or diverges from upstream; reconcile it before updating');
   await git(['merge', '--ff-only', '--no-overwrite-ignore', 'FETCH_HEAD'], 'Git fast-forward failed; service was not restarted');

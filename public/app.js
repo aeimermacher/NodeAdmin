@@ -287,14 +287,24 @@ $('#logout-btn').addEventListener('click', async () => {
 
 $('#add-btn').addEventListener('click', () => $('#add-dialog').showModal());
 $('#add-cancel').addEventListener('click', () => $('#add-dialog').close());
+let creatingService = false;
+$('#add-dialog').addEventListener('cancel', (event) => {
+  if (creatingService) event.preventDefault();
+});
 
 $('#add-form').addEventListener('submit', async (e) => {
   e.preventDefault();
+  if (creatingService) return;
   const f = e.target;
+  creatingService = true;
+  $('#add-create').disabled = true;
+  $('#add-create').textContent = f.repository.value.trim() ? 'Cloning & creating...' : 'Creating...';
+  $('#add-cancel').disabled = true;
   try {
     await api('POST', '/api/services', {
       name: f.name.value.trim(),
       description: f.description.value.trim(),
+      repository: f.repository.value.trim(),
       workingDirectory: f.workingDirectory.value.trim(),
       script: f.script.value.trim(),
       args: f.args.value.match(/\S+/g) || [],
@@ -308,6 +318,11 @@ $('#add-form').addEventListener('submit', async (e) => {
     refresh();
   } catch (err) {
     toast(err.message);
+  } finally {
+    creatingService = false;
+    $('#add-create').disabled = false;
+    $('#add-create').textContent = 'Create';
+    $('#add-cancel').disabled = false;
   }
 });
 

@@ -40,6 +40,8 @@
       <h2>Add service</h2>
       <label>Name <input name="name" required pattern="[a-z0-9][a-z0-9\-]{0,62}" placeholder="my-api"></label>
       <label>Description <input name="description" placeholder="My API server"></label>
+      <label>GitHub repository (optional) <input name="repository" placeholder="https://github.com/owner/repo.git" autocomplete="off" spellcheck="false"></label>
+      <p class="muted">Provide a repository to clone it into a new or empty working directory. Leave blank to use existing files.</p>
       <label>Working directory <input name="workingDirectory" required placeholder="/home/app/my-api"></label>
       <label>Script <input name="script" required placeholder="server.js"></label>
       <label>Arguments <input name="args" placeholder="--port 8080"></label>
@@ -48,7 +50,7 @@
       <label class="inline"><input type="checkbox" name="start" checked> Start now</label>
       <div class="actions">
         <button type="button" id="add-cancel">Cancel</button>
-        <button type="submit" class="primary">Create</button>
+        <button type="submit" id="add-create" class="primary">Create</button>
       </div>
     </form>
   </dialog>

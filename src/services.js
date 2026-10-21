@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import MarkdownIt from 'markdown-it';
-import { pullCheckout, readRepository, setRepository } from './git.js';
+import { cloneCheckout, pullCheckout, readRepository, setRepository } from './git.js';
 
 const run = promisify(execFile);
 
@@ -205,8 +205,12 @@ export function create(input) {
     if (services.some((s) => s.name === svc.name)) {
       throw new HttpError(409, 'A service with this name already exists');
     }
-    const stat = await fs.stat(svc.workingDirectory).catch(() => null);
-    if (!stat?.isDirectory()) throw new HttpError(400, 'Working directory does not exist');
+    if (input.repository !== undefined && input.repository !== '') {
+      await cloneCheckout(svc.workingDirectory, input.repository);
+    } else {
+      const stat = await fs.stat(svc.workingDirectory).catch(() => null);
+      if (!stat?.isDirectory()) throw new HttpError(400, 'Working directory does not exist');
+    }
 
     await fs.mkdir(UNIT_DIR, { recursive: true });
     await fs.writeFile(unitPath(svc.name), renderUnit(svc), { mode: 0o600 });

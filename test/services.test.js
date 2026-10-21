@@ -7,7 +7,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-test('update restarts the registered unit only after Git succeeds', async (context) => {
+test('service creation and updates run Git before systemd and stop on Git failure', async (context) => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'nodeadmin-test-'));
   const previousDataDir = process.env.DATA_DIR;
   process.env.DATA_DIR = directory;
@@ -32,10 +32,13 @@ test('update restarts the registered unit only after Git succeeds', async (conte
     return { stdout, stderr: '' };
   };
   const originalExec = childProcess.execFile;
+  const originalHomedir = os.homedir;
+  os.homedir = () => directory;
   childProcess.execFile = fakeExec;
   syncBuiltinESMExports();
   context.after(async () => {
     childProcess.execFile = originalExec;
+    os.homedir = originalHomedir;
     syncBuiltinESMExports();
     if (previousDataDir === undefined) delete process.env.DATA_DIR;
     else process.env.DATA_DIR = previousDataDir;
@@ -69,4 +72,46 @@ test('update restarts the registered unit only after Git succeeds', async (conte
   assert.ok(calls.every((call) => call.command !== 'systemctl'));
   await assert.rejects(services.changeRepository('missing', { repository: changed.repository }),
     (error) => error.status === 404);
+
+  const workingDirectory = process.platform === 'win32'
+    ? directory.slice(path.parse(directory).root.length - 1).replace(/\\/g, '/')
+    : directory;
+  const input = {
+    name: 'new-app', workingDirectory: `${workingDirectory}/checkout`, script: 'server.js',
+    repository: 'https://github.com/owner/app.git', autostart: true, start: true,
+  };
+  failure = 'clone';
+  calls.length = 0;
+  await assert.rejects(services.create(input), (error) => error.status === 409);
+  assert.ok(calls.every((call) => call.command !== 'systemctl'));
+  assert.ok(!(await services.list()).some((service) => service.name === input.name));
+  await assert.rejects(fs.stat(path.join(directory, '.config', 'systemd', 'user', 'nodeadmin-new-app.service')),
+    { code: 'ENOENT' });
+
+  failure = undefined;
+  calls.length = 0;
+  const created = await services.create(input);
+  assert.equal(created.name, input.name);
+  assert.ok(calls[0].args.includes('clone'));
+  assert.deepEqual(calls.slice(1).map((call) => call.args), [
+    ['--user', '--no-ask-password', 'daemon-reload'],
+    ['--user', '--no-ask-password', 'enable', 'nodeadmin-new-app.service'],
+    ['--user', '--no-ask-password', 'start', 'nodeadmin-new-app.service'],
+  ]);
+  assert.ok((await fs.readFile(path.join(directory, 'services.json'), 'utf8')).includes('new-app'));
+
+  calls.length = 0;
+  await assert.rejects(services.create(input), (error) => error.status === 409);
+  assert.equal(calls.length, 0);
+
+  for (const repository of [undefined, '']) {
+    calls.length = 0;
+    await services.create({ ...input, name: repository === '' ? 'blank-repo' : 'existing-app',
+      repository, workingDirectory, start: false, autostart: false });
+    assert.ok(calls.every((call) => call.command !== 'git' && !call.args.includes('start')));
+  }
+  calls.length = 0;
+  await assert.rejects(services.create({ ...input, name: 'invalid-repo', repository: 'https://example.com/app.git' }),
+    (error) => error.status === 400);
+  assert.equal(calls.length, 0);
 });

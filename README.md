@@ -44,18 +44,29 @@ Do not expose it over plain HTTP on a public interface: it can run arbitrary pro
 
 ## Adding a service
 
-- **Working directory**: absolute path of the app, e.g. `/home/app/my-api`
+- **GitHub repository** (optional): HTTPS or SSH URL, e.g. `https://github.com/owner/repo.git`.
+  NodeAdmin clones the repository's default branch before registering or starting the service.
+  Use the GitHub credentials described below for private repositories.
+- **Working directory**: absolute path of the app, e.g. `/home/app/my-api`. With a repository
+  supplied, this must be a new or empty directory; missing parent directories are created.
+  Without a repository, the directory must already exist.
 - **Script**: entry file relative to it, e.g. `server.js` (or `dist/index.js`)
 - **Arguments**: space-separated
 - **Environment**: `KEY=value` per line
+
+Cloning does not install dependencies or run build steps. Prepare those separately before
+starting apps that require them (uncheck **Start now**). A clone failure does not register
+or start the service. If a later registration or start step fails, the cloned files remain;
+leave the repository field blank when retrying with that existing checkout.
+If the service already appears in the panel, retry starting it there instead of creating it again.
 
 ## Pulling updates from GitHub
 
 Use **Pull & restart** on a service to fetch its current branch's configured upstream,
 fast-forward the existing checkout, then restart its systemd unit. This works for managed
 and imported services with a working directory. The NodeAdmin Linux user needs write access
-to the checkout and permission to restart the unit. Clone the repository on the server first;
-this action does not clone repositories or switch branches.
+to the checkout and permission to restart the unit. Use the repository field when adding a
+service, or clone it on the server first; this action does not clone repositories or switch branches.
 
 Use **Edit** on an existing service to view or change its GitHub repository URL.
 Saving updates the current branch's configured remote in the checkout's Git configuration.
@@ -80,7 +91,7 @@ git branch --set-upstream-to=origin/main main
 - **Private repos via HTTPS**: set `GITHUB_TOKEN` in NodeAdmin's `.env`, then restart
   NodeAdmin. Use a fine-grained GitHub token restricted to the required repositories with
   **Contents: Read-only** permission (and organization approval where required). The token
-  is passed only to the fetch process and its credential helper, not stored in service
+  is passed only to the clone/fetch process and its credential helper, not stored in service
   definitions, Git remotes or command arguments. Keep `.env` mode `600` and serve the panel
   over HTTPS or an SSH tunnel. Existing Git credential helpers also work when no token is set.
 - **Private repos via SSH**: use `git@github.com:OWNER/REPO.git` or
