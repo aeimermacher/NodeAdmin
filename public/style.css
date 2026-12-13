@@ -51,6 +51,10 @@ th { font-size: 0.8rem; text-transform: uppercase; color: var(--muted); }
 .readme-link { font-size: 0.85rem; color: var(--primary); }
 .tag { margin-left: 0.4rem; padding: 0.05rem 0.4rem; border: 1px solid var(--border); border-radius: 4px; font-size: 0.75rem; color: var(--muted); }
 .mono { font-family: ui-monospace, monospace; font-size: 0.85rem; }
+.commit-status { font-size: 0.85rem; }
+.commit-status.outdated { background: #fff3d6; }
+.commit-warning { color: #92400e; font-weight: 600; }
+.commit-error { color: var(--bad); max-width: 20rem; overflow-wrap: anywhere; }
 
 .badge { display: inline-block; white-space: nowrap; padding: 0.15rem 0.5rem; border-radius: 999px; font-size: 0.8rem; color: #fff; background: var(--muted); }
 .badge.ok { background: var(--ok); }

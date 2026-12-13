@@ -125,6 +125,29 @@ export async function cloneCheckout(workingDirectory, repository, { run = exec, 
     { env: auth.env });
 }
 
+export async function checkoutCommit(workingDirectory, { run = exec } = {}) {
+  const { git } = gitRunner(workingDirectory, run);
+  const commit = await git(['rev-parse', '--verify', 'HEAD^{commit}'], 'Cannot read the checkout commit');
+  if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(commit)) fail(409, 'Invalid checkout commit');
+  const changes = await git(['status', '--porcelain'], 'Cannot check the Git working tree');
+  if (changes) fail(409, 'Git checkout has local changes or untracked files');
+  return commit;
+}
+
+export async function latestCommit(workingDirectory, { run = exec, token = process.env.GITHUB_TOKEN } = {}) {
+  const { git, env } = gitRunner(workingDirectory, run);
+  const { remote, ref } = await upstream(git);
+  const url = await git(['remote', 'get-url', remote], 'Cannot read the upstream remote URL');
+  const { https } = validateRepository(url);
+  const auth = remoteAuthentication(env, https, token);
+  const output = await git([...auth.args, 'ls-remote', '--exit-code', '--', remote, ref],
+    'Cannot check the upstream commit. Check network access and GitHub credentials',
+    { env: auth.env, timeout: 15000 });
+  const match = /^(?:([a-f0-9]{40}|[a-f0-9]{64}))\t([^\r\n]+)$/i.exec(output);
+  if (!match || match[2] !== ref) fail(409, 'Upstream branch did not return a valid commit');
+  return match[1];
+}
+
 export async function pullCheckout(workingDirectory, { run = exec, token = process.env.GITHUB_TOKEN } = {}) {
   const { git, env } = gitRunner(workingDirectory, run);
   await git(['rev-parse', '--show-toplevel'], 'Working directory is not a Git checkout, or Git is unavailable');

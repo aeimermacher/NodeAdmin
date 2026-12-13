@@ -17,6 +17,11 @@ test('service creation and updates run Git before systemd and stop on Git failur
   ]));
   const calls = [];
   let failure;
+  let invocationId = 'invocation-1';
+  let activeState = 'active';
+  let dirty = '';
+  let head = 'a'.repeat(40);
+  let latest = 'b'.repeat(40);
   const fakeExec = () => {};
   fakeExec[promisify.custom] = async (command, args) => {
     calls.push({ command, args });
@@ -26,8 +31,13 @@ test('service creation and updates run Git before systemd and stop on Git failur
       if (args[0] === 'symbolic-ref') stdout = 'main';
       if (args[0] === 'config') stdout = args[2].endsWith('.remote') ? 'origin' : 'refs/heads/main';
       if (args[0] === 'remote') stdout = 'git@github.com:owner/app.git';
+      if (args[0] === 'rev-parse' && args.includes('--verify')) stdout = head;
+      if (args[0] === 'status') stdout = dirty;
+      if (args.includes('ls-remote')) stdout = `${latest}\trefs/heads/main`;
     } else if (args.includes('show')) {
-      stdout = 'LoadState=loaded\nActiveState=active\nSubState=running\n';
+      stdout = `LoadState=loaded\nActiveState=${activeState}\nSubState=running\nInvocationID=${invocationId}\n`;
+    } else if (args.includes('start') || args.includes('restart')) {
+      activeState = 'active';
     }
     return { stdout, stderr: '' };
   };
@@ -55,7 +65,7 @@ test('service creation and updates run Git before systemd and stop on Git failur
     assert.equal(status.activeState, 'active');
     const restartIndex = calls.findIndex((call) => call.command === 'systemctl' && call.args.includes('restart'));
     assert.deepEqual(calls[restartIndex].args, expected);
-    assert.equal(calls[restartIndex - 1].args[0], 'merge');
+    assert.ok(calls.findIndex((call) => call.args[0] === 'merge') < restartIndex);
   }
 
   for (failure of ['fetch', 'merge-base', 'merge']) {
@@ -93,11 +103,12 @@ test('service creation and updates run Git before systemd and stop on Git failur
   const created = await services.create(input);
   assert.equal(created.name, input.name);
   assert.ok(calls[0].args.includes('clone'));
-  assert.deepEqual(calls.slice(1).map((call) => call.args), [
-    ['--user', '--no-ask-password', 'daemon-reload'],
-    ['--user', '--no-ask-password', 'enable', 'nodeadmin-new-app.service'],
-    ['--user', '--no-ask-password', 'start', 'nodeadmin-new-app.service'],
-  ]);
+  assert.deepEqual(calls.filter((call) => call.command === 'systemctl' && !call.args.includes('show'))
+    .map((call) => call.args), [
+      ['--user', '--no-ask-password', 'daemon-reload'],
+      ['--user', '--no-ask-password', 'enable', 'nodeadmin-new-app.service'],
+      ['--user', '--no-ask-password', 'start', 'nodeadmin-new-app.service'],
+    ]);
   assert.ok((await fs.readFile(path.join(directory, 'services.json'), 'utf8')).includes('new-app'));
 
   calls.length = 0;
@@ -114,4 +125,27 @@ test('service creation and updates run Git before systemd and stop on Git failur
   await assert.rejects(services.create({ ...input, name: 'invalid-repo', repository: 'https://example.com/app.git' }),
     (error) => error.status === 400);
   assert.equal(calls.length, 0);
+
+  await services.action('api', 'restart');
+  let api = (await services.list()).find((service) => service.name === 'api');
+  assert.equal(api.git.runningCommit, head);
+  await new Promise((resolve) => setImmediate(resolve));
+  api = (await services.list()).find((service) => service.name === 'api');
+  assert.equal(api.git.latestCommit, latest);
+  assert.notEqual(api.git.runningCommit, api.git.latestCommit);
+
+  invocationId = 'external-restart';
+  api = (await services.list()).find((service) => service.name === 'api');
+  assert.equal(api.git.runningCommit, null);
+  await services.action('api', 'start');
+  assert.equal((await services.list()).find((service) => service.name === 'api').git.runningCommit, null);
+
+  dirty = ' M server.js';
+  await services.action('api', 'restart');
+  assert.equal((await services.list()).find((service) => service.name === 'api').git.runningCommit, null);
+  dirty = '';
+  activeState = 'inactive';
+  invocationId = 'invocation-2';
+  await services.action('api', 'start');
+  assert.equal((await services.list()).find((service) => service.name === 'api').git.runningCommit, head);
 });

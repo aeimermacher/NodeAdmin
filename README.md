@@ -62,6 +62,15 @@ If the service already appears in the panel, retry starting it there instead of 
 
 ## Pulling updates from GitHub
 
+The service list compares the commit recorded when NodeAdmin started or restarted a service
+with the latest commit on its configured upstream branch. Different commits are highlighted;
+a difference can also mean the checkout was ahead of or diverged from upstream. Remote
+checks run in the background approximately once per minute and use the credentials below.
+Errors are shown in the list. The running commit is unknown for existing services until
+NodeAdmin starts or restarts them with a clean checkout. It becomes unknown again after an
+external or automatic restart, or if the service cannot be identified by its systemd invocation.
+This records the checkout at startup, not changes made to files or code loaded afterward.
+
 Use **Pull & restart** on a service to fetch its current branch's configured upstream,
 fast-forward the existing checkout, then restart its systemd unit. This works for managed
 and imported services with a working directory. The NodeAdmin Linux user needs write access
@@ -91,7 +100,7 @@ git branch --set-upstream-to=origin/main main
 - **Private repos via HTTPS**: set `GITHUB_TOKEN` in NodeAdmin's `.env`, then restart
   NodeAdmin. Use a fine-grained GitHub token restricted to the required repositories with
   **Contents: Read-only** permission (and organization approval where required). The token
-  is passed only to the clone/fetch process and its credential helper, not stored in service
+  is passed only to the clone/fetch/remote-check process and its credential helper, not stored in service
   definitions, Git remotes or command arguments. Keep `.env` mode `600` and serve the panel
   over HTTPS or an SSH tunnel. Existing Git credential helpers also work when no token is set.
 - **Private repos via SSH**: use `git@github.com:OWNER/REPO.git` or

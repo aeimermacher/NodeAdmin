@@ -92,8 +92,11 @@ async function removeService(svc) {
 
 function renderRow(svc) {
   const st = svc.status || {};
+  const git = svc.git || {};
   const active = st.activeState === 'active';
   const pending = pendingActions.get(svc.name);
+  const different = git.latestCommit && git.runningCommit && git.latestCommit !== git.runningCommit;
+  const commit = (hash) => hash ? hash.slice(0, 12) : 'Unknown';
   const btn = (label, onclick, disabled = false, className = '') =>
     el('button', { textContent: label, onclick, disabled: disabled || Boolean(pending), className });
 
@@ -127,11 +130,18 @@ function renderRow(svc) {
     el('td', { textContent: st.pid ?? '' }),
     el('td', { textContent: active && st.since ? st.since : '' }),
     el('td', {}, btn(st.enabled ? 'On' : 'Off', () => doAction(svc.name, st.enabled ? 'disable' : 'enable'))),
-    el('td', {
-      className: 'mono',
-      textContent: svc.managed ? [svc.script, ...svc.args].join(' ') : svc.command,
-      title: svc.workingDirectory,
-    }),
+    el('td', { className: different ? 'commit-status outdated' : 'commit-status' },
+      el('div', {}, 'Running: ', el('span', {
+        className: 'mono', textContent: commit(git.runningCommit),
+        title: git.runningCommit || 'Commit is unknown until NodeAdmin starts or restarts a clean checkout',
+      })),
+      el('div', {}, 'Latest: ', el('span', {
+        className: 'mono', textContent: git.pending ? 'Checking...' : commit(git.latestCommit),
+        title: git.error || git.latestCommit || '',
+      })),
+      git.error ? el('div', { className: 'commit-error', textContent: git.error }) : '',
+      different ? el('div', { className: 'commit-warning', textContent: 'Commits differ' }) : '',
+    ),
     el(
       'td',
       { className: 'row-actions' },

@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import MarkdownIt from 'markdown-it';
-import { cloneCheckout, pullCheckout, readRepository, setRepository } from './git.js';
+import { checkoutCommit, cloneCheckout, latestCommit, pullCheckout, readRepository, setRepository } from './git.js';
 
 const run = promisify(execFile);
 
@@ -17,6 +17,8 @@ const NAME_RE = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const ENV_KEY_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const UNIT_RE = /^[A-Za-z0-9][A-Za-z0-9:_.@-]*\.service$/;
 const ACTIONS = new Set(['start', 'stop', 'restart', 'enable', 'disable', 'update']);
+const commitChecks = new Map();
+const COMMIT_CHECK_INTERVAL = 60000;
 
 // systemctl --user needs the user's runtime dir to reach the user manager.
 const childEnv = {
@@ -195,7 +197,61 @@ async function status(svc) {
 
 export async function list() {
   const services = await load();
-  return Promise.all(services.map(async (svc) => ({ ...svc, status: await status(svc) })));
+  return Promise.all(services.map(async (svc) => {
+    const currentStatus = await status(svc);
+    const runningCommit = currentStatus.activeState === 'active' && currentStatus.invocationId &&
+      svc.runningCommit?.invocationId === currentStatus.invocationId ? svc.runningCommit.commit : null;
+    return { ...svc, status: currentStatus, git: { ...upstreamCommit(svc), runningCommit } };
+  }));
+}
+
+function upstreamCommit(svc) {
+  if (!svc.workingDirectory) return { error: 'This service has no working directory' };
+  const key = `${svc.name}\0${svc.workingDirectory}`;
+  let check = commitChecks.get(key);
+  if (!check || (!check.pending && Date.now() >= check.expires)) {
+    check = { pending: true };
+    commitChecks.set(key, check);
+    latestCommit(svc.workingDirectory).then(
+      (commit) => Object.assign(check, { commit, pending: false, expires: Date.now() + COMMIT_CHECK_INTERVAL }),
+      (error) => Object.assign(check, { error: error.message, pending: false, expires: Date.now() + COMMIT_CHECK_INTERVAL }),
+    );
+  }
+  return { latestCommit: check.commit || null, error: check.error || null, pending: check.pending };
+}
+
+async function startService(svc, act) {
+  const before = act === 'start' ? await status(svc) : null;
+  const capture = act !== 'start' || (before.activeState !== 'active' && before.activeState !== 'unknown');
+  let commit = null;
+  if (capture) {
+    try {
+      commit = await checkoutCommit(svc.workingDirectory);
+    } catch (error) {
+      console.warn(`Cannot record running commit for ${svc.name}: ${error.message}`);
+    }
+  }
+  await systemctl(svc.scope, act, svc.unit);
+  const currentStatus = await status(svc);
+  if (capture) {
+    svc.runningCommit = null;
+    if (commit && currentStatus.activeState === 'active' && currentStatus.invocationId) {
+      try {
+        if (await checkoutCommit(svc.workingDirectory) === commit) {
+          svc.runningCommit = { commit, invocationId: currentStatus.invocationId };
+        }
+      } catch (error) {
+        console.warn(`Cannot verify running commit for ${svc.name}: ${error.message}`);
+      }
+    }
+    const services = await load();
+    const entry = services.find((s) => s.name === svc.name);
+    if (entry) {
+      entry.runningCommit = svc.runningCommit;
+      await save(services);
+    }
+  }
+  return currentStatus;
 }
 
 export function create(input) {
@@ -220,7 +276,7 @@ export function create(input) {
     await save(services);
 
     if (input.autostart) await systemctl('user', 'enable', entry.unit);
-    if (input.start) await systemctl('user', 'start', entry.unit);
+    if (input.start) await startService(entry, 'start');
     return entry;
   });
 }
@@ -297,6 +353,7 @@ export function remove(name) {
       await systemctl('user', 'daemon-reload');
     }
     await save((await load()).filter((s) => s.name !== name));
+    commitChecks.delete(`${svc.name}\0${svc.workingDirectory}`);
   });
 }
 
@@ -305,6 +362,10 @@ export function action(name, act) {
     if (!ACTIONS.has(act)) throw new HttpError(400, 'Unknown action');
     const svc = await findOrThrow(name);
     if (act === 'update') await pullCheckout(svc.workingDirectory);
+    if (act === 'update') commitChecks.delete(`${svc.name}\0${svc.workingDirectory}`);
+    if (act === 'start' || act === 'restart' || act === 'update') {
+      return startService(svc, act === 'update' ? 'restart' : act);
+    }
     await systemctl(svc.scope, act === 'update' ? 'restart' : act, svc.unit);
     return status(svc);
   });
@@ -318,7 +379,9 @@ export async function repository(name) {
 export function changeRepository(name, input) {
   return exclusive(async () => {
     const svc = await findOrThrow(name);
-    return setRepository(svc.workingDirectory, input.repository);
+    const result = await setRepository(svc.workingDirectory, input.repository);
+    commitChecks.delete(`${svc.name}\0${svc.workingDirectory}`);
+    return result;
   });
 }
 

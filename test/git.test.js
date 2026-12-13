@@ -6,7 +6,7 @@ import { promisify } from 'node:util';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { cloneCheckout, pullCheckout, readRepository, setRepository } from '../src/git.js';
+import { checkoutCommit, cloneCheckout, latestCommit, pullCheckout, readRepository, setRepository } from '../src/git.js';
 
 function checkout({ dirty = '', url = 'https://github.com/owner/app.git', failure, remote = 'origin', remotes = ['origin'] } = {}) {
   const calls = [];
@@ -42,6 +42,35 @@ test('private HTTPS credentials are scoped to fetch and never command arguments'
   assert.ok(fetch.args.includes('credential.helper='));
   assert.ok(calls.every((call) => !call.args.join(' ').includes('test-secret')));
   assert.ok(calls.filter((call) => call !== fetch).every((call) => !call.options.env.GITHUB_TOKEN));
+});
+
+test('reads the live upstream commit without fetching and scopes HTTPS credentials', async () => {
+  const hash = 'a'.repeat(40);
+  const { calls, run: baseRun } = checkout();
+  const run = async (...args) => {
+    const result = await baseRun(...args);
+    if (args[1].includes('ls-remote')) result.stdout = `${hash}\trefs/heads/main\n`;
+    return result;
+  };
+  assert.equal(await latestCommit('/apps/api', { run, token: 'test-secret' }), hash);
+  const remote = calls.find((call) => call.args.includes('ls-remote'));
+  assert.deepEqual(remote.args.slice(-5), ['ls-remote', '--exit-code', '--', 'origin', 'refs/heads/main']);
+  assert.equal(remote.options.env.GITHUB_TOKEN, 'test-secret');
+  assert.equal(remote.options.timeout, 15000);
+  assert.ok(calls.every((call) => !call.args.join(' ').includes('test-secret')));
+  assert.ok(calls.every((call) => !call.args.includes('fetch')));
+});
+
+test('rejects invalid upstream results and dirty checkout snapshots', async () => {
+  const { run: baseRun } = checkout({ dirty: ' M server.js' });
+  const run = async (...args) => {
+    const result = await baseRun(...args);
+    if (args[1][0] === 'rev-parse') result.stdout = 'a'.repeat(40);
+    if (args[1].includes('ls-remote')) result.stdout = `${'a'.repeat(40)}\trefs/heads/other`;
+    return result;
+  };
+  await assert.rejects(checkoutCommit('/apps/api', { run }), /local changes/);
+  await assert.rejects(latestCommit('/apps/api', { run }), /valid commit/);
 });
 
 test('SSH uses noninteractive deploy key authentication', async () => {
@@ -243,14 +272,26 @@ test('a real initial clone checks out files and configures the default branch up
   // Redirect the validated GitHub URL locally so this exercises Git without network access.
   const url = 'https://github.com/owner/app.git';
   const run = (command, args, options) => exec(command, ['-c', `url.${source}.insteadOf=${url}`, ...args], options);
+  const runRemoteCheck = (command, args, options) => exec(command,
+    args.includes('ls-remote') ? ['-c', `url.${source}.insteadOf=${url}`, ...args] : args, options);
   for (const existing of [false, true]) {
     const destination = path.join(directory, existing ? 'empty' : 'new', 'app');
     if (existing) await fs.mkdir(destination, { recursive: true });
     await cloneCheckout(destination, url, { run, token: '' });
     assert.equal((await fs.readFile(path.join(destination, 'server.js'), 'utf8')).replace(/\r\n/g, '\n'),
-      'console.log("hello");\n');
+      existing ? 'console.log("updated");\n' : 'console.log("hello");\n');
     assert.equal((await exec('git', ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{upstream}'],
       { cwd: destination })).stdout.trim(), 'origin/main');
     assert.equal((await readRepository(destination)).repository, url);
+    const checkedOut = await checkoutCommit(destination);
+    assert.equal(await latestCommit(destination, { run: runRemoteCheck, token: '' }), checkedOut);
+    if (!existing) {
+      await fs.writeFile(path.join(source, 'server.js'), 'console.log("updated");\n');
+      await exec('git', ['add', 'server.js'], { cwd: source });
+      await exec('git', ['-c', 'user.name=NodeAdmin Test', '-c', 'user.email=test@example.com',
+        '-c', 'commit.gpgsign=false', 'commit', '-m', 'Update'], { cwd: source });
+      assert.notEqual(await latestCommit(destination, { run: runRemoteCheck, token: '' }), checkedOut);
+      assert.equal(await checkoutCommit(destination), checkedOut);
+    }
   }
 });
