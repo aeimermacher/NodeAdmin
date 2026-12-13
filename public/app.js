@@ -95,7 +95,9 @@ function renderRow(svc) {
   const git = svc.git || {};
   const active = st.activeState === 'active';
   const pending = pendingActions.get(svc.name);
-  const different = git.latestCommit && git.runningCommit && git.latestCommit !== git.runningCommit;
+  const runningDiffers = git.latestCommit && git.runningCommit && git.latestCommit !== git.runningCommit;
+  const checkoutDiffers = git.latestCommit && git.checkoutCommit && git.latestCommit !== git.checkoutCommit;
+  const runningDiffersFromCheckout = git.runningCommit && git.checkoutCommit && git.runningCommit !== git.checkoutCommit;
   const commit = (hash) => hash ? hash.slice(0, 12) : 'Unknown';
   const btn = (label, onclick, disabled = false, className = '') =>
     el('button', { textContent: label, onclick, disabled: disabled || Boolean(pending), className });
@@ -130,17 +132,25 @@ function renderRow(svc) {
     el('td', { textContent: st.pid ?? '' }),
     el('td', { textContent: active && st.since ? st.since : '' }),
     el('td', {}, btn(st.enabled ? 'On' : 'Off', () => doAction(svc.name, st.enabled ? 'disable' : 'enable'))),
-    el('td', { className: different ? 'commit-status outdated' : 'commit-status' },
+    el('td', { className: runningDiffers || checkoutDiffers || runningDiffersFromCheckout ? 'commit-status outdated' : 'commit-status' },
       el('div', {}, 'Running: ', el('span', {
         className: 'mono', textContent: commit(git.runningCommit),
         title: git.runningCommit || 'Commit is unknown until NodeAdmin starts or restarts a clean checkout',
+      })),
+      el('div', {}, 'Checkout: ', el('span', {
+        className: 'mono', textContent: commit(git.checkoutCommit),
+        title: git.checkoutError || git.checkoutCommit || '',
       })),
       el('div', {}, 'Latest: ', el('span', {
         className: 'mono', textContent: git.pending ? 'Checking...' : commit(git.latestCommit),
         title: git.error || git.latestCommit || '',
       })),
+      git.checkoutError && git.checkoutError !== git.error
+        ? el('div', { className: 'commit-error', textContent: git.checkoutError }) : '',
       git.error ? el('div', { className: 'commit-error', textContent: git.error }) : '',
-      different ? el('div', { className: 'commit-warning', textContent: 'Commits differ' }) : '',
+      runningDiffers ? el('div', { className: 'commit-warning', textContent: 'Running differs from latest' }) : '',
+      checkoutDiffers ? el('div', { className: 'commit-warning', textContent: 'Checkout differs from latest' }) : '',
+      runningDiffersFromCheckout ? el('div', { className: 'commit-warning', textContent: 'Running differs from checkout' }) : '',
     ),
     el(
       'td',

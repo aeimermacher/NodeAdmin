@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import MarkdownIt from 'markdown-it';
-import { checkoutCommit, cloneCheckout, latestCommit, pullCheckout, readRepository, setRepository } from './git.js';
+import { checkoutCommit, cloneCheckout, latestCommit, pullCheckout, readCheckoutCommit, readRepository, setRepository } from './git.js';
 
 const run = promisify(execFile);
 
@@ -198,10 +198,16 @@ async function status(svc) {
 export async function list() {
   const services = await load();
   return Promise.all(services.map(async (svc) => {
-    const currentStatus = await status(svc);
+    const [currentStatus, checkout] = await Promise.all([
+      status(svc),
+      readCheckoutCommit(svc.workingDirectory).then(
+        (commit) => ({ checkoutCommit: commit }),
+        (error) => ({ checkoutCommit: null, checkoutError: error.message }),
+      ),
+    ]);
     const runningCommit = currentStatus.activeState === 'active' && currentStatus.invocationId &&
       svc.runningCommit?.invocationId === currentStatus.invocationId ? svc.runningCommit.commit : null;
-    return { ...svc, status: currentStatus, git: { ...upstreamCommit(svc), runningCommit } };
+    return { ...svc, status: currentStatus, git: { ...upstreamCommit(svc), ...checkout, runningCommit } };
   }));
 }
 

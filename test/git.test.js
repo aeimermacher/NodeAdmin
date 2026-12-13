@@ -6,7 +6,7 @@ import { promisify } from 'node:util';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { checkoutCommit, cloneCheckout, latestCommit, pullCheckout, readRepository, setRepository } from '../src/git.js';
+import { checkoutCommit, cloneCheckout, latestCommit, pullCheckout, readCheckoutCommit, readRepository, setRepository } from '../src/git.js';
 
 function checkout({ dirty = '', url = 'https://github.com/owner/app.git', failure, remote = 'origin', remotes = ['origin'] } = {}) {
   const calls = [];
@@ -69,6 +69,7 @@ test('rejects invalid upstream results and dirty checkout snapshots', async () =
     if (args[1].includes('ls-remote')) result.stdout = `${'a'.repeat(40)}\trefs/heads/other`;
     return result;
   };
+  assert.equal(await readCheckoutCommit('/apps/api', { run }), 'a'.repeat(40));
   await assert.rejects(checkoutCommit('/apps/api', { run }), /local changes/);
   await assert.rejects(latestCommit('/apps/api', { run }), /valid commit/);
 });

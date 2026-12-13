@@ -125,10 +125,20 @@ export async function cloneCheckout(workingDirectory, repository, { run = exec, 
     { env: auth.env });
 }
 
-export async function checkoutCommit(workingDirectory, { run = exec } = {}) {
-  const { git } = gitRunner(workingDirectory, run);
+async function headCommit(git) {
   const commit = await git(['rev-parse', '--verify', 'HEAD^{commit}'], 'Cannot read the checkout commit');
   if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(commit)) fail(409, 'Invalid checkout commit');
+  return commit;
+}
+
+export async function readCheckoutCommit(workingDirectory, { run = exec } = {}) {
+  const { git } = gitRunner(workingDirectory, run);
+  return headCommit(git);
+}
+
+export async function checkoutCommit(workingDirectory, { run = exec } = {}) {
+  const { git } = gitRunner(workingDirectory, run);
+  const commit = await headCommit(git);
   const changes = await git(['status', '--porcelain'], 'Cannot check the Git working tree');
   if (changes) fail(409, 'Git checkout has local changes or untracked files');
   return commit;

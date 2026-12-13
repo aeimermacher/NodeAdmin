@@ -62,10 +62,12 @@ If the service already appears in the panel, retry starting it there instead of 
 
 ## Pulling updates from GitHub
 
-The service list compares the commit recorded when NodeAdmin started or restarted a service
-with the latest commit on its configured upstream branch. Different commits are highlighted;
-a difference can also mean the checkout was ahead of or diverged from upstream. Remote
-checks run in the background approximately once per minute and use the credentials below.
+The service list shows the current checkout commit, the commit recorded when NodeAdmin started
+or restarted the service, and the latest commit on its configured upstream branch. Differences
+are highlighted; a difference can also mean the checkout was ahead of or diverged from upstream.
+The checkout commit is available even for existing or externally restarted services and dirty
+working trees, but may not be the commit the running process started with. Remote checks run
+in the background approximately once per minute and use the credentials below.
 Errors are shown in the list. The running commit is unknown for existing services until
 NodeAdmin starts or restarts them with a clean checkout. It becomes unknown again after an
 external or automatic restart, or if the service cannot be identified by its systemd invocation.

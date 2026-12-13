@@ -56,6 +56,10 @@ test('service creation and updates run Git before systemd and stop on Git failur
   });
   const services = await import('../src/services.js');
 
+  let api = (await services.list()).find((service) => service.name === 'api');
+  assert.equal(api.git.runningCommit, null);
+  assert.equal(api.git.checkoutCommit, head);
+
   for (const [name, expected] of [
     ['api', ['--no-ask-password', 'restart', 'api.service']],
     ['worker', ['--user', '--no-ask-password', 'restart', 'nodeadmin-worker.service']],
@@ -127,7 +131,7 @@ test('service creation and updates run Git before systemd and stop on Git failur
   assert.equal(calls.length, 0);
 
   await services.action('api', 'restart');
-  let api = (await services.list()).find((service) => service.name === 'api');
+  api = (await services.list()).find((service) => service.name === 'api');
   assert.equal(api.git.runningCommit, head);
   await new Promise((resolve) => setImmediate(resolve));
   api = (await services.list()).find((service) => service.name === 'api');
@@ -142,7 +146,17 @@ test('service creation and updates run Git before systemd and stop on Git failur
 
   dirty = ' M server.js';
   await services.action('api', 'restart');
-  assert.equal((await services.list()).find((service) => service.name === 'api').git.runningCommit, null);
+  api = (await services.list()).find((service) => service.name === 'api');
+  assert.equal(api.git.runningCommit, null);
+  assert.equal(api.git.checkoutCommit, head);
+  head = 'c'.repeat(40);
+  api = (await services.list()).find((service) => service.name === 'api');
+  assert.equal(api.git.checkoutCommit, head);
+  failure = 'rev-parse';
+  api = (await services.list()).find((service) => service.name === 'api');
+  assert.equal(api.git.checkoutCommit, null);
+  assert.match(api.git.checkoutError, /Cannot read the checkout commit/);
+  failure = undefined;
   dirty = '';
   activeState = 'inactive';
   invocationId = 'invocation-2';
