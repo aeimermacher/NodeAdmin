@@ -79,6 +79,10 @@
       <h2 id="edit-title">Edit service</h2>
       <p id="edit-remote" class="muted"></p>
       <label>GitHub repository <input name="repository" required placeholder="https://github.com/owner/repo.git" autocomplete="off" spellcheck="false"></label>
+      <label>Deployment branch (optional) <input name="branch" placeholder="staging" autocomplete="off" spellcheck="false"></label>
+      <p class="muted">Leave blank to use the current branch's upstream. Pull &amp; restart switches to the selected branch.</p>
+      <label>Build command (optional) <input name="buildCommand" placeholder="npm run build" maxlength="4096" autocomplete="off" spellcheck="false"></label>
+      <p class="muted">Runs in the working directory after pulling and before restarting. Do not put secrets in this command.</p>
       <p id="edit-error" class="form-error" role="alert" hidden></p>
       <div class="actions">
         <button type="button" id="edit-cancel">Cancel</button>

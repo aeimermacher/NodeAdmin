@@ -55,9 +55,9 @@ function stateClass(state) {
   return 'off';
 }
 
-async function doAction(name, action) {
+async function doAction(name, action, branch = '') {
   if (pendingActions.has(name)) return;
-  if (action === 'update' && !confirm(`Pull the upstream GitHub branch and restart "${name}"?`)) return;
+  if (action === 'update' && !confirm(`Pull ${branch ? `branch "${branch}"` : 'the upstream GitHub branch'}, run the configured build and restart "${name}"?`)) return;
   pendingActions.set(name, action);
   refresh();
   try {
@@ -65,7 +65,7 @@ async function doAction(name, action) {
     if (action === 'update' && status.activeState !== 'active') {
       toast(`${name}: source updated and restart requested; service is ${status.activeState}. Check logs.`);
     } else {
-      toast(`${name}: ${action === 'update' ? 'pulled and restarted' : `${action} OK`}`, false);
+      toast(`${name}: ${action === 'update' ? 'pulled, built if configured, and restarted' : `${action} OK`}`, false);
     }
   } catch (err) {
     toast(`${name}: ${err.message}`);
@@ -125,7 +125,7 @@ function renderRow(svc) {
     ),
     el('td', {}, el('span', {
       className: `badge ${pending ? 'warn' : stateClass(st.activeState)}`,
-      textContent: pending ? (pending === 'update' ? 'Pulling & restarting...' : `${pending}...`)
+      textContent: pending ? (pending === 'update' ? 'Pulling, building & restarting...' : `${pending}...`)
         : st.subState ? `${st.activeState} (${st.subState})` : st.activeState,
       title: st.error || '',
     })),
@@ -141,7 +141,7 @@ function renderRow(svc) {
         className: 'mono', textContent: commit(git.checkoutCommit),
         title: git.checkoutError || git.checkoutCommit || '',
       })),
-      el('div', {}, 'Latest: ', el('span', {
+      el('div', {}, svc.deploymentBranch ? `Latest (${svc.deploymentBranch}): ` : 'Latest: ', el('span', {
         className: 'mono', textContent: git.pending ? 'Checking...' : commit(git.latestCommit),
         title: git.error || git.latestCommit || '',
       })),
@@ -158,7 +158,7 @@ function renderRow(svc) {
       btn('Start', () => doAction(svc.name, 'start'), active),
       btn('Stop', () => doAction(svc.name, 'stop'), !active),
       btn('Restart', () => doAction(svc.name, 'restart')),
-      btn('Pull & restart', () => doAction(svc.name, 'update'), !svc.workingDirectory),
+      btn('Pull & restart', () => doAction(svc.name, 'update', svc.deploymentBranch), !svc.workingDirectory),
       btn('Edit', () => openEdit(svc.name), !svc.workingDirectory),
       btn('Logs', () => openLogs(svc.name)),
       btn(svc.managed ? 'Remove' : 'Unregister', () => removeService(svc), false, 'danger'),
@@ -222,12 +222,16 @@ async function openEdit(name) {
   $('#edit-remote').textContent = 'Loading repository...';
   $('#edit-error').hidden = true;
   form.repository.disabled = true;
+  form.branch.disabled = true;
+  form.buildCommand.disabled = true;
   $('#edit-save').disabled = true;
   $('#edit-dialog').showModal();
   try {
     const data = await api('GET', `/api/services/${encodeURIComponent(name)}/repository`);
     if (editingService !== editing) return;
     form.repository.value = data.repository;
+    form.branch.value = data.branch;
+    form.buildCommand.value = data.buildCommand;
     $('#edit-remote').textContent = `Remote: ${data.remote}`;
   } catch (err) {
     if (editingService !== editing) return;
@@ -237,6 +241,8 @@ async function openEdit(name) {
   } finally {
     if (editingService === editing) {
       form.repository.disabled = false;
+      form.branch.disabled = false;
+      form.buildCommand.disabled = false;
       $('#edit-save').disabled = false;
       form.repository.focus();
     }
@@ -254,22 +260,28 @@ $('#edit-form').addEventListener('submit', async (event) => {
   if (!editing || pendingActions.has(editing.name)) return;
   const form = event.target;
   const repository = form.repository.value.trim();
+  const branch = form.branch.value.trim();
+  const buildCommand = form.buildCommand.value.trim();
   pendingActions.set(editing.name, 'edit');
   form.repository.disabled = true;
+  form.branch.disabled = true;
+  form.buildCommand.disabled = true;
   $('#edit-save').disabled = true;
   $('#edit-cancel').disabled = true;
   $('#edit-error').hidden = true;
   refresh();
   try {
-    await api('PATCH', `/api/services/${encodeURIComponent(editing.name)}`, { repository });
+    await api('PATCH', `/api/services/${encodeURIComponent(editing.name)}`, { repository, branch, buildCommand });
     $('#edit-dialog').close();
-    toast(`${editing.name}: repository saved`, false);
+    toast(`${editing.name}: deployment settings saved`, false);
   } catch (err) {
     $('#edit-error').textContent = err.message;
     $('#edit-error').hidden = false;
   } finally {
     pendingActions.delete(editing.name);
     form.repository.disabled = false;
+    form.branch.disabled = false;
+    form.buildCommand.disabled = false;
     $('#edit-save').disabled = false;
     $('#edit-cancel').disabled = false;
     refresh();

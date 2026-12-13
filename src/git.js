@@ -61,6 +61,23 @@ function validateRepository(value) {
   return { url, https };
 }
 
+export function validateBranch(value) {
+  if (typeof value !== 'string') fail(400, 'Branch must be a string');
+  const branch = value.trim();
+  if (branch && (branch.length > 255 || branch === '@' || branch.startsWith('-') ||
+      branch.startsWith('/') || branch.endsWith('/') || branch.endsWith('.') ||
+      /\.\.|@\{|\/\/|[\x00-\x20\x7f~^:?*\\[]/.test(branch) ||
+      branch.split('/').some((part) => part.startsWith('.') || part.endsWith('.lock')))) {
+    fail(400, 'Invalid Git branch name');
+  }
+  return branch;
+}
+
+function validateRemote(remote) {
+  if (!remote || remote === '.' || remote.startsWith('-')) fail(400, 'Invalid upstream remote');
+  return remote;
+}
+
 async function repositoryRemote(git) {
   await git(['rev-parse', '--show-toplevel'], 'Working directory is not a Git checkout, or Git is unavailable');
   const branch = await git(['symbolic-ref', '--quiet', '--short', 'HEAD'], 'Cannot read the current branch').catch(() => '');
@@ -77,17 +94,17 @@ async function repositoryRemote(git) {
   fail(409, remotes.length ? 'Multiple Git remotes; configure a branch upstream or an origin remote first' : 'No Git remote configured');
 }
 
-export async function readRepository(workingDirectory, { run = exec } = {}) {
+export async function readRepository(workingDirectory, { run = exec, remote: selectedRemote } = {}) {
   const { git } = gitRunner(workingDirectory, run);
-  const remote = await repositoryRemote(git);
+  const remote = selectedRemote ? validateRemote(selectedRemote) : await repositoryRemote(git);
   const url = await git(['remote', 'get-url', remote], 'Cannot read the upstream remote URL');
   return { remote, repository: validateRepository(url).url };
 }
 
-export async function setRepository(workingDirectory, repository, { run = exec } = {}) {
+export async function setRepository(workingDirectory, repository, { run = exec, remote: selectedRemote } = {}) {
   const { url } = validateRepository(repository);
   const { git } = gitRunner(workingDirectory, run);
-  const remote = await repositoryRemote(git);
+  const remote = selectedRemote ? validateRemote(selectedRemote) : await repositoryRemote(git);
   await git(['remote', 'set-url', remote, url], 'Cannot change the Git remote URL; check checkout permissions');
   return { remote, repository: url };
 }
@@ -144,13 +161,19 @@ export async function checkoutCommit(workingDirectory, { run = exec } = {}) {
   return commit;
 }
 
-export async function latestCommit(workingDirectory, { run = exec, token = process.env.GITHUB_TOKEN } = {}) {
+async function target(git, branch, remote) {
+  if (!branch) return upstream(git);
+  return { remote: remote ? validateRemote(remote) : await repositoryRemote(git), ref: `refs/heads/${validateBranch(branch)}` };
+}
+
+export async function latestCommit(workingDirectory, { run = exec, token = process.env.GITHUB_TOKEN, branch = '', remote } = {}) {
   const { git, env } = gitRunner(workingDirectory, run);
-  const { remote, ref } = await upstream(git);
-  const url = await git(['remote', 'get-url', remote], 'Cannot read the upstream remote URL');
+  const selected = await target(git, branch, remote);
+  const { ref } = selected;
+  const url = await git(['remote', 'get-url', selected.remote], 'Cannot read the upstream remote URL');
   const { https } = validateRepository(url);
   const auth = remoteAuthentication(env, https, token);
-  const output = await git([...auth.args, 'ls-remote', '--exit-code', '--', remote, ref],
+  const output = await git([...auth.args, 'ls-remote', '--exit-code', '--', selected.remote, ref],
     'Cannot check the upstream commit. Check network access and GitHub credentials',
     { env: auth.env, timeout: 15000 });
   const match = /^(?:([a-f0-9]{40}|[a-f0-9]{64}))\t([^\r\n]+)$/i.exec(output);
@@ -158,19 +181,34 @@ export async function latestCommit(workingDirectory, { run = exec, token = proce
   return match[1];
 }
 
-export async function pullCheckout(workingDirectory, { run = exec, token = process.env.GITHUB_TOKEN } = {}) {
+export async function pullCheckout(workingDirectory, { run = exec, token = process.env.GITHUB_TOKEN, branch = '', remote } = {}) {
   const { git, env } = gitRunner(workingDirectory, run);
+  branch = validateBranch(branch);
   await git(['rev-parse', '--show-toplevel'], 'Working directory is not a Git checkout, or Git is unavailable');
   const changes = await git(['status', '--porcelain'], 'Cannot check the Git working tree');
   if (changes) fail(409, 'Git checkout has local changes or untracked files; commit, stash or remove them first');
-  const { remote, ref } = await upstream(git);
-  const url = await git(['remote', 'get-url', remote], 'Cannot read the upstream remote URL');
+  const selected = await target(git, branch, remote);
+  const { ref } = selected;
+  const url = await git(['remote', 'get-url', selected.remote], 'Cannot read the upstream remote URL');
   const { https } = validateRepository(url);
 
   const auth = remoteAuthentication(env, https, token);
-  await git([...auth.args, 'fetch', '--no-tags', remote, ref],
+  await git([...auth.args, 'fetch', '--no-tags', selected.remote, ref],
     'Git fetch failed. Check network access and GitHub credentials (SSH deploy key or GITHUB_TOKEN)', { env: auth.env });
-  await git(['merge-base', '--is-ancestor', 'HEAD', 'FETCH_HEAD'],
-    'Local history is ahead of or diverges from upstream; reconcile it before updating');
+  if (branch) {
+    const localRefs = await git(['for-each-ref', '--format=%(refname)', ref], 'Cannot list local branches');
+    if (!localRefs.split(/\r?\n/).includes(ref)) {
+      await git(['switch', '--no-overwrite-ignore', '--no-track', '-c', branch, 'FETCH_HEAD'],
+        'Cannot create or switch to the selected branch; service was not restarted');
+      return;
+    }
+    await git(['merge-base', '--is-ancestor', ref, 'FETCH_HEAD'],
+      'Selected local branch is ahead of or diverges from upstream; reconcile it before updating');
+    await git(['switch', '--no-overwrite-ignore', '--no-guess', '--', branch],
+      'Cannot switch to the selected branch; service was not restarted');
+  } else {
+    await git(['merge-base', '--is-ancestor', 'HEAD', 'FETCH_HEAD'],
+      'Local history is ahead of or diverges from upstream; reconcile it before updating');
+  }
   await git(['merge', '--ff-only', '--no-overwrite-ignore', 'FETCH_HEAD'], 'Git fast-forward failed; service was not restarted');
 }

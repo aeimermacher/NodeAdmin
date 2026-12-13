@@ -23,9 +23,12 @@ test('service creation and updates run Git before systemd and stop on Git failur
   let head = 'a'.repeat(40);
   let latest = 'b'.repeat(40);
   const fakeExec = () => {};
-  fakeExec[promisify.custom] = async (command, args) => {
-    calls.push({ command, args });
+  fakeExec[promisify.custom] = async (command, args, options) => {
+    calls.push({ command, args, options });
     if (command === 'git' && args[0] === failure) throw new Error('Git failure');
+    if (command === '/bin/sh' && failure === 'build') {
+      throw Object.assign(new Error('build failed'), { code: 2, stderr: 'compiler error' });
+    }
     let stdout = '';
     if (command === 'git') {
       if (args[0] === 'symbolic-ref') stdout = 'main';
@@ -33,7 +36,8 @@ test('service creation and updates run Git before systemd and stop on Git failur
       if (args[0] === 'remote') stdout = 'git@github.com:owner/app.git';
       if (args[0] === 'rev-parse' && args.includes('--verify')) stdout = head;
       if (args[0] === 'status') stdout = dirty;
-      if (args.includes('ls-remote')) stdout = `${latest}\trefs/heads/main`;
+      if (args[0] === 'for-each-ref') stdout = args[2];
+      if (args.includes('ls-remote')) stdout = `${latest}\t${args.at(-1)}`;
     } else if (args.includes('show')) {
       stdout = `LoadState=loaded\nActiveState=${activeState}\nSubState=running\nInvocationID=${invocationId}\n`;
     } else if (args.includes('start') || args.includes('restart')) {
@@ -162,4 +166,45 @@ test('service creation and updates run Git before systemd and stop on Git failur
   invocationId = 'invocation-2';
   await services.action('api', 'start');
   assert.equal((await services.list()).find((service) => service.name === 'api').git.runningCommit, head);
+
+  await services.changeRepository('api', {
+    repository: 'https://github.com/owner/new-app.git', branch: 'staging', buildCommand: 'npm run build',
+  });
+  const settings = await services.repository('api');
+  assert.equal(settings.branch, 'staging');
+  assert.equal(settings.buildCommand, 'npm run build');
+  calls.length = 0;
+  await services.list();
+  await new Promise((resolve) => setImmediate(resolve));
+  api = (await services.list()).find((service) => service.name === 'api');
+  assert.equal(api.git.latestCommit, latest);
+  assert.ok(calls.some((call) => call.args.includes('ls-remote') && call.args.at(-1) === 'refs/heads/staging'));
+  calls.length = 0;
+  const originalToken = process.env.GITHUB_TOKEN;
+  process.env.GITHUB_TOKEN = 'nodeadmin-token';
+  try {
+    await services.action('api', 'update');
+    const fetch = calls.findIndex((call) => call.args.includes('fetch'));
+    const build = calls.findIndex((call) => call.command === '/bin/sh');
+    const restart = calls.findIndex((call) => call.command === 'systemctl' && call.args.includes('restart'));
+    assert.ok(fetch >= 0 && fetch < build && build < restart);
+    assert.ok(calls[fetch].args.includes('refs/heads/staging'));
+    assert.deepEqual(calls[build].args, ['-c', 'npm run build']);
+    assert.equal(calls[build].options.cwd, '/apps/api');
+    assert.equal(calls[build].options.env.GITHUB_TOKEN, undefined);
+  } finally {
+    if (originalToken === undefined) delete process.env.GITHUB_TOKEN;
+    else process.env.GITHUB_TOKEN = originalToken;
+  }
+  failure = 'build';
+  calls.length = 0;
+  await assert.rejects(services.action('api', 'update'), /Build failed.*compiler error/);
+  assert.ok(!calls.some((call) => call.command === 'systemctl' && call.args.includes('restart')));
+  failure = undefined;
+  calls.length = 0;
+  await assert.rejects(services.changeRepository('api', {
+    repository: 'https://github.com/owner/new-app.git', branch: '../invalid', buildCommand: '',
+  }), /Invalid Git branch/);
+  assert.equal(calls.length, 0);
+  assert.equal((await services.repository('api')).branch, 'staging');
 });

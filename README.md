@@ -63,7 +63,8 @@ If the service already appears in the panel, retry starting it there instead of 
 ## Pulling updates from GitHub
 
 The service list shows the current checkout commit, the commit recorded when NodeAdmin started
-or restarted the service, and the latest commit on its configured upstream branch. Differences
+or restarted the service, and the latest commit on its selected deployment branch (or configured
+upstream when no branch is selected). Differences
 are highlighted; a difference can also mean the checkout was ahead of or diverged from upstream.
 The checkout commit is available even for existing or externally restarted services and dirty
 working trees, but may not be the commit the running process started with. Remote checks run
@@ -73,21 +74,36 @@ NodeAdmin starts or restarts them with a clean checkout. It becomes unknown agai
 external or automatic restart, or if the service cannot be identified by its systemd invocation.
 This records the checkout at startup, not changes made to files or code loaded afterward.
 
-Use **Pull & restart** on a service to fetch its current branch's configured upstream,
-fast-forward the existing checkout, then restart its systemd unit. This works for managed
+Use **Pull & restart** on a service to fetch its selected branch (or its current branch's
+configured upstream), switch branches if necessary, fast-forward the existing checkout, run
+its optional build command, then restart its systemd unit. This works for managed
 and imported services with a working directory. The NodeAdmin Linux user needs write access
 to the checkout and permission to restart the unit. Use the repository field when adding a
-service, or clone it on the server first; this action does not clone repositories or switch branches.
+service, or clone it on the server first; this action does not clone repositories.
 
-Use **Edit** on an existing service to view or change its GitHub repository URL.
-Saving updates the current branch's configured remote in the checkout's Git configuration.
+Use **Edit** on an existing service to configure its GitHub repository URL, optional deployment
+branch (for example `staging`), and optional build command (for example `npm run build`).
+The selected branch is fetched from the remote shown in the editor; changing settings does
+not switch branches or deploy. A blank branch preserves the existing upstream behavior.
+An existing local branch must be an ancestor of the selected remote branch; NodeAdmin never
+resets or discards local commits. A missing local branch is created from the fetched branch.
+Changing branches affects every service using that checkout.
+The build command runs through `/bin/sh` as the NodeAdmin user in the working directory,
+with a 10-minute timeout. It receives PATH, HOME, USER, LOGNAME, SHELL, LANG, LC_ALL and TMPDIR
+from NodeAdmin when present, plus the configured environment of a managed service. Imported
+unit environments are not read. NodeAdmin's GitHub token and other private configuration are
+not automatically passed to the build. The command is stored in the service configuration;
+do not include secrets in it. Build output on failure may be displayed in the panel.
+
+Saving updates the remote shown in the editor in the checkout's Git configuration.
+When a deployment branch is selected, NodeAdmin keeps using that same remote after switching.
 If HEAD is detached or the branch has no remote, the editor uses `origin`, or the only
 configured remote when `origin` is absent. Ambiguous remote choices are rejected.
 Editing does not switch branches, pull code or restart the service. It also affects other services using that
 same checkout. Both HTTPS and SSH URLs are supported; do not include tokens in the URL.
-Use **Pull & restart** separately to deploy from the new remote; this still requires an
-attached branch with a configured upstream. The branch name stays
-unchanged and the new repository must have compatible history for a fast-forward update;
+Use **Pull & restart** separately to deploy from the new remote; with no selected branch this
+still requires an attached branch with a configured upstream. The new repository must have
+compatible history for a fast-forward update;
 switching to an unrelated repository requires a separately prepared checkout.
 
 Configure the checkout's upstream once, for example:
@@ -112,13 +128,14 @@ git branch --set-upstream-to=origin/main main
   passphrase-protected keys require an available SSH agent. SSH authentication never uses
   `GITHUB_TOKEN`.
 
-Local changes (including untracked files), detached HEAD, missing upstreams, local commits
-ahead of upstream, and divergent history block the update. Ignored files such as `.env`
+Local changes (including untracked files), missing upstreams when no branch is selected, local
+commits ahead of the selected remote branch, and divergent history block the update. Ignored files such as `.env`
 are left untouched. Fetch/fast-forward failures do not trigger a restart. Updates and other
 service mutations are serialized. Each Git command has a two-minute timeout.
 
-This updates source only: dependency installation, migrations and build steps are not run.
-Prepare those separately when required. A restart failure leaves the new source in place;
+No dependencies, migrations or build steps run unless included in the configured build command.
+A build failure prevents the restart but leaves the updated source and any build output in place;
+there is no automatic rollback. A restart failure also leaves the new source in place;
 there is no automatic rollback. Check service logs after deployment.
 
 ## Mail alerts

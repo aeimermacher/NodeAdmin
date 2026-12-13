@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import MarkdownIt from 'markdown-it';
-import { checkoutCommit, cloneCheckout, latestCommit, pullCheckout, readCheckoutCommit, readRepository, setRepository } from './git.js';
+import { checkoutCommit, cloneCheckout, latestCommit, pullCheckout, readCheckoutCommit, readRepository, setRepository, validateBranch } from './git.js';
 
 const run = promisify(execFile);
 
@@ -218,12 +218,30 @@ function upstreamCommit(svc) {
   if (!check || (!check.pending && Date.now() >= check.expires)) {
     check = { pending: true };
     commitChecks.set(key, check);
-    latestCommit(svc.workingDirectory).then(
+    latestCommit(svc.workingDirectory, { branch: svc.deploymentBranch, remote: svc.deploymentRemote }).then(
       (commit) => Object.assign(check, { commit, pending: false, expires: Date.now() + COMMIT_CHECK_INTERVAL }),
       (error) => Object.assign(check, { error: error.message, pending: false, expires: Date.now() + COMMIT_CHECK_INTERVAL }),
     );
   }
   return { latestCommit: check.commit || null, error: check.error || null, pending: check.pending };
+}
+
+async function buildService(svc) {
+  if (!svc.buildCommand) return;
+  const env = {};
+  for (const key of ['PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'TMPDIR']) {
+    if (process.env[key] !== undefined) env[key] = process.env[key];
+  }
+  Object.assign(env, svc.env);
+  try {
+    await run('/bin/sh', ['-c', svc.buildCommand], {
+      cwd: svc.workingDirectory, env, timeout: 600000, maxBuffer: 10 * 1024 * 1024,
+    });
+  } catch (error) {
+    const output = String(error.stderr || error.stdout || '').trim().slice(-1500);
+    const reason = error.killed ? 'timed out or was terminated' : `exit ${error.code ?? 'unknown'}`;
+    throw new HttpError(409, `Build failed (${reason}); service was not restarted.${output ? ` ${output}` : ''}`);
+  }
 }
 
 async function startService(svc, act) {
@@ -367,8 +385,11 @@ export function action(name, act) {
   return exclusive(async () => {
     if (!ACTIONS.has(act)) throw new HttpError(400, 'Unknown action');
     const svc = await findOrThrow(name);
-    if (act === 'update') await pullCheckout(svc.workingDirectory);
-    if (act === 'update') commitChecks.delete(`${svc.name}\0${svc.workingDirectory}`);
+    if (act === 'update') {
+      await pullCheckout(svc.workingDirectory, { branch: svc.deploymentBranch, remote: svc.deploymentRemote });
+      commitChecks.delete(`${svc.name}\0${svc.workingDirectory}`);
+      await buildService(svc);
+    }
     if (act === 'start' || act === 'restart' || act === 'update') {
       return startService(svc, act === 'update' ? 'restart' : act);
     }
@@ -379,15 +400,30 @@ export function action(name, act) {
 
 export async function repository(name) {
   const svc = await findOrThrow(name);
-  return readRepository(svc.workingDirectory);
+  return {
+    ...await readRepository(svc.workingDirectory, { remote: svc.deploymentRemote }),
+    branch: svc.deploymentBranch || '',
+    buildCommand: svc.buildCommand || '',
+  };
 }
 
 export function changeRepository(name, input) {
   return exclusive(async () => {
     const svc = await findOrThrow(name);
-    const result = await setRepository(svc.workingDirectory, input.repository);
+    const branch = input.branch === undefined ? svc.deploymentBranch || '' : validateBranch(input.branch);
+    const buildCommand = input.buildCommand === undefined ? svc.buildCommand || '' : input.buildCommand;
+    if (typeof buildCommand !== 'string' || buildCommand.length > 4096 || /[\0\r\n]/.test(buildCommand)) {
+      throw new HttpError(400, 'Build command must be a single line of at most 4096 characters');
+    }
+    const result = await setRepository(svc.workingDirectory, input.repository, { remote: svc.deploymentRemote });
+    const services = await load();
+    const entry = services.find((s) => s.name === name);
+    entry.deploymentBranch = branch;
+    entry.deploymentRemote = branch ? result.remote : '';
+    entry.buildCommand = buildCommand.trim();
+    await save(services);
     commitChecks.delete(`${svc.name}\0${svc.workingDirectory}`);
-    return result;
+    return { ...result, branch, buildCommand: entry.buildCommand };
   });
 }
 

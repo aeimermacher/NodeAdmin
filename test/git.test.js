@@ -192,6 +192,22 @@ test('pulling still rejects detached HEAD before fetching', async () => {
   assert.ok(!calls.some((call) => call.args.includes('fetch')));
 });
 
+test('selected branch is validated and used for remote status checks', async () => {
+  for (const branch of ['../main', '-option', 'feature//broken', 'main.lock', 'main:bad']) {
+    const { calls, run } = checkout();
+    await assert.rejects(pullCheckout('/apps/api', { run, branch }), /Invalid Git branch/);
+    assert.equal(calls.length, 0);
+  }
+  const { calls, run: baseRun } = checkout();
+  const run = async (...args) => {
+    const result = await baseRun(...args);
+    if (args[1].includes('ls-remote')) result.stdout = `${'a'.repeat(40)}\trefs/heads/staging`;
+    return result;
+  };
+  assert.equal(await latestCommit('/apps/api', { run, branch: 'staging', remote: 'origin' }), 'a'.repeat(40));
+  assert.deepEqual(calls.at(-1).args.slice(-2), ['origin', 'refs/heads/staging']);
+});
+
 test('checkout diagnostics distinguish metadata, ownership and permission failures without exposing stderr', async () => {
   for (const [stderr, status, message] of [
     ['fatal: not a git repository; secret', 400, /not a Git checkout/],
@@ -295,4 +311,50 @@ test('a real initial clone checks out files and configures the default branch up
       assert.equal(await checkoutCommit(destination), checkedOut);
     }
   }
+});
+
+test('selected branch switches safely, and rejects missing or locally diverged branches', async (context) => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'nodeadmin-branch-'));
+  context.after(() => fs.rm(directory, { recursive: true, force: true }));
+  const exec = promisify(execFile);
+  const source = path.join(directory, 'source');
+  const destination = path.join(directory, 'app');
+  const url = 'https://github.com/owner/app.git';
+  await fs.mkdir(source);
+  const git = (cwd, args) => exec('git', args, { cwd });
+  const commit = (cwd, message) => git(cwd, ['-c', 'user.name=NodeAdmin Test', '-c', 'user.email=test@example.com',
+    '-c', 'commit.gpgsign=false', 'commit', '-m', message]);
+  await git(source, ['init', '--initial-branch=main']);
+  await fs.writeFile(path.join(source, 'server.js'), 'main\n');
+  await git(source, ['add', 'server.js']);
+  await commit(source, 'Initial');
+  await git(source, ['switch', '-c', 'staging']);
+  await fs.writeFile(path.join(source, 'server.js'), 'staging\n');
+  await git(source, ['add', 'server.js']);
+  await commit(source, 'Staging');
+  await git(source, ['switch', 'main']);
+  const run = (command, args, options) => exec(command,
+    args.includes('fetch') ? ['-c', `url.${source}.insteadOf=${url}`, ...args] : args, options);
+  await exec('git', ['-c', `url.${source}.insteadOf=${url}`, 'clone', url, destination]);
+  await pullCheckout(destination, { run, token: '', branch: 'staging', remote: 'origin' });
+  assert.equal((await git(destination, ['branch', '--show-current'])).stdout.trim(), 'staging');
+  assert.equal((await fs.readFile(path.join(destination, 'server.js'), 'utf8')).trim(), 'staging');
+
+  await git(source, ['switch', 'staging']);
+  await fs.writeFile(path.join(source, 'server.js'), 'updated staging\n');
+  await git(source, ['add', 'server.js']);
+  await commit(source, 'Update staging');
+  await git(destination, ['switch', 'main']);
+  await pullCheckout(destination, { run, token: '', branch: 'staging', remote: 'origin' });
+  assert.equal((await git(destination, ['branch', '--show-current'])).stdout.trim(), 'staging');
+  assert.equal((await fs.readFile(path.join(destination, 'server.js'), 'utf8')).trim(), 'updated staging');
+
+  await fs.writeFile(path.join(destination, 'server.js'), 'local\n');
+  await git(destination, ['add', 'server.js']);
+  await commit(destination, 'Local');
+  await git(destination, ['switch', 'main']);
+  await assert.rejects(pullCheckout(destination, { run, token: '', branch: 'staging', remote: 'origin' }), /ahead of or diverges/);
+  assert.equal((await git(destination, ['branch', '--show-current'])).stdout.trim(), 'main');
+  await assert.rejects(pullCheckout(destination, { run, token: '', branch: 'missing', remote: 'origin' }), /Git fetch failed/);
+  assert.equal((await git(destination, ['branch', '--show-current'])).stdout.trim(), 'main');
 });
