@@ -20,6 +20,10 @@ const ACTIONS = new Set(['start', 'stop', 'restart', 'enable', 'disable', 'updat
 const commitChecks = new Map();
 const COMMIT_CHECK_INTERVAL = 60000;
 
+export function clearCommitChecks() {
+  commitChecks.clear();
+}
+
 // systemctl --user needs the user's runtime dir to reach the user manager.
 const childEnv = {
   ...process.env,

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as auth from './auth.js';
 import * as services from './services.js';
+import * as settings from './settings.js';
 import { startMonitor } from './monitor.js';
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -63,6 +64,30 @@ app.post('/api/logout', (req, res) => {
 app.use('/api', (req, res, next) => {
   if (!auth.getSession(req)) return res.status(401).json({ error: 'Not authenticated' });
   next();
+});
+
+app.use('/api/settings', (_req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  next();
+});
+
+app.get('/api/settings/github', async (_req, res) => {
+  res.json(await settings.githubStatus());
+});
+
+app.put('/api/settings/github', async (req, res) => {
+  if (typeof req.body?.token !== 'string') {
+    return res.status(400).json({ error: 'A GitHub token is required' });
+  }
+  await settings.setGithubToken(req.body.token);
+  services.clearCommitChecks();
+  res.json({ source: 'settings' });
+});
+
+app.delete('/api/settings/github', async (_req, res) => {
+  await settings.setGithubToken(null);
+  services.clearCommitChecks();
+  res.json({ source: 'none' });
 });
 
 app.get('/api/services', async (req, res) => {

@@ -115,12 +115,18 @@ git branch --set-upstream-to=origin/main main
 ```
 
 - **Public repos**: GitHub HTTPS URLs work without credentials.
-- **Private repos via HTTPS**: set `GITHUB_TOKEN` in NodeAdmin's `.env`, then restart
-  NodeAdmin. Use a fine-grained GitHub token restricted to the required repositories with
-  **Contents: Read-only** permission (and organization approval where required). The token
-  is passed only to the clone/fetch/remote-check process and its credential helper, not stored in service
-  definitions, Git remotes or command arguments. Keep `.env` mode `600` and serve the panel
-  over HTTPS or an SSH tunnel. Existing Git credential helpers also work when no token is set.
+- **Private repos via HTTPS**: open **Settings** and save a fine-grained GitHub token restricted
+  to the required repositories with **Contents: Read-only** permission (and organization approval
+  where required). Changes take effect immediately for clones, pulls and remote checks. The token
+  is stored in plaintext in `data/settings.json` (or `settings.json` under `DATA_DIR`), with file
+  mode `600` on Linux. Protect that directory and its backups; anyone with access as the NodeAdmin
+  user can read the token. Serve the panel over HTTPS or an SSH tunnel.
+  The token is passed only to the clone/fetch/remote-check process and its credential helper, not
+  stored in service definitions, Git remotes or command arguments.
+  Existing `GITHUB_TOKEN` environment configuration remains supported until a token is saved or
+  removed in Settings. Removing it in Settings also disables the environment token; to return to
+  environment configuration, stop NodeAdmin and remove `settings.json`. Existing Git credential
+  helpers also work when no token is set.
 - **Private repos via SSH**: use `git@github.com:OWNER/REPO.git` or
   `ssh://git@github.com/OWNER/REPO.git` and configure a read-only GitHub deploy key for the
   NodeAdmin Linux user. Verify GitHub's host key and configure `known_hosts` beforehand.

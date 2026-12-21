@@ -21,6 +21,7 @@
       <div>
         <button id="add-btn" class="primary">Add service</button>
         <button id="import-btn">Import existing</button>
+        <button id="settings-btn">Settings</button>
         <button id="logout-btn">Log out</button>
       </div>
     </header>
@@ -34,6 +35,24 @@
       <p id="empty" class="muted" hidden>No services yet. Click "Add service" to register one.</p>
     </main>
   </section>
+
+  <dialog id="settings-dialog">
+    <form id="settings-form">
+      <h2>Settings</h2>
+      <h3>GitHub credentials</h3>
+      <p id="settings-status" class="muted" role="status"></p>
+      <label>Personal access token
+        <input type="password" name="token" autocomplete="off" spellcheck="false" maxlength="4096" required>
+      </label>
+      <p class="muted">Use a fine-grained token with Contents: Read-only access. The current token is never displayed.</p>
+      <p id="settings-error" class="form-error" role="alert" hidden></p>
+      <div class="actions">
+        <button type="button" id="settings-remove">Remove token</button>
+        <button type="button" id="settings-cancel">Close</button>
+        <button type="submit" id="settings-save" class="primary">Save token</button>
+      </div>
+    </form>
+  </dialog>
 
   <dialog id="add-dialog">
     <form id="add-form" method="dialog">

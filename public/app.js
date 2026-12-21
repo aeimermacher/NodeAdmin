@@ -36,6 +36,7 @@ function toast(message, isError = true) {
 
 function showLogin() {
   clearInterval(refreshTimer);
+  if ($('#settings-dialog').open) $('#settings-dialog').close();
   $('#app-view').hidden = true;
   $('#login-view').hidden = false;
 }
@@ -315,6 +316,84 @@ $('#login-form').addEventListener('submit', async (e) => {
 $('#logout-btn').addEventListener('click', async () => {
   await api('POST', '/api/logout', {}).catch(() => {});
   showLogin();
+});
+
+let savingSettings = false;
+let settingsDialogVersion = 0;
+function settingsStatus(source) {
+  $('#settings-status').textContent = {
+    settings: 'A token is saved in NodeAdmin settings.',
+    environment: 'A token is configured through the environment.',
+    none: 'No token is configured.',
+  }[source];
+  $('#settings-remove').disabled = source === 'none';
+}
+
+$('#settings-btn').addEventListener('click', async () => {
+  const version = ++settingsDialogVersion;
+  $('#settings-form').reset();
+  $('#settings-error').hidden = true;
+  $('#settings-status').textContent = 'Loading...';
+  $('#settings-save').disabled = true;
+  $('#settings-remove').disabled = true;
+  $('#settings-dialog').showModal();
+  try {
+    const data = await api('GET', '/api/settings/github');
+    if (version === settingsDialogVersion) settingsStatus(data.source);
+  } catch (err) {
+    if (version === settingsDialogVersion) {
+      $('#settings-error').textContent = err.message;
+      $('#settings-error').hidden = false;
+    }
+  } finally {
+    if (version === settingsDialogVersion) $('#settings-save').disabled = false;
+  }
+});
+$('#settings-cancel').addEventListener('click', () => $('#settings-dialog').close());
+$('#settings-dialog').addEventListener('close', () => {
+  settingsDialogVersion++;
+  $('#settings-form').reset();
+});
+$('#settings-dialog').addEventListener('cancel', (event) => {
+  if (savingSettings) event.preventDefault();
+});
+
+async function updateGithubSettings(method, body) {
+  if (savingSettings) return;
+  savingSettings = true;
+  $('#settings-save').disabled = true;
+  $('#settings-remove').disabled = true;
+  $('#settings-cancel').disabled = true;
+  $('#settings-error').hidden = true;
+  try {
+    const data = await api(method, '/api/settings/github', body);
+    $('#settings-form').reset();
+    settingsStatus(data.source);
+    toast(method === 'DELETE' ? 'GitHub token removed' : 'GitHub token saved', false);
+    refresh();
+  } catch (err) {
+    $('#settings-error').textContent = err.message;
+    $('#settings-error').hidden = false;
+    try {
+      settingsStatus((await api('GET', '/api/settings/github')).source);
+    } catch (statusError) {
+      $('#settings-error').textContent += `; ${statusError.message}`;
+    }
+  } finally {
+    savingSettings = false;
+    $('#settings-save').disabled = false;
+    $('#settings-cancel').disabled = false;
+  }
+}
+
+$('#settings-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  updateGithubSettings('PUT', { token: event.target.token.value });
+});
+$('#settings-remove').addEventListener('click', () => {
+  if (confirm('Remove the GitHub token? This also disables any GITHUB_TOKEN from the environment.')) {
+    updateGithubSettings('DELETE');
+  }
 });
 
 $('#add-btn').addEventListener('click', () => $('#add-dialog').showModal());

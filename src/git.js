@@ -3,6 +3,7 @@ import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { githubToken } from './settings.js';
 
 const exec = promisify(execFile);
 const credentialHelper = fileURLToPath(new URL('../scripts/git-credential.js', import.meta.url));
@@ -120,7 +121,7 @@ function remoteAuthentication(env, https, token) {
   return { args, env: authEnv };
 }
 
-export async function cloneCheckout(workingDirectory, repository, { run = exec, token = process.env.GITHUB_TOKEN } = {}) {
+export async function cloneCheckout(workingDirectory, repository, { run = exec, token } = {}) {
   const { url, https } = validateRepository(repository);
   if (!workingDirectory || !path.isAbsolute(workingDirectory)) fail(400, 'Working directory must be an absolute path');
   try {
@@ -136,7 +137,7 @@ export async function cloneCheckout(workingDirectory, repository, { run = exec, 
   const parent = path.dirname(workingDirectory);
   await fs.mkdir(parent, { recursive: true });
   const { git, env } = gitRunner(parent, run);
-  const auth = remoteAuthentication(env, https, token);
+  const auth = remoteAuthentication(env, https, https && token === undefined ? await githubToken() : token);
   await git([...auth.args, 'clone', '--', url, workingDirectory],
     'Git clone failed. Check that the destination is empty, network access and GitHub credentials (SSH deploy key or GITHUB_TOKEN)',
     { env: auth.env });
@@ -166,13 +167,13 @@ async function target(git, branch, remote) {
   return { remote: remote ? validateRemote(remote) : await repositoryRemote(git), ref: `refs/heads/${validateBranch(branch)}` };
 }
 
-export async function latestCommit(workingDirectory, { run = exec, token = process.env.GITHUB_TOKEN, branch = '', remote } = {}) {
+export async function latestCommit(workingDirectory, { run = exec, token, branch = '', remote } = {}) {
   const { git, env } = gitRunner(workingDirectory, run);
   const selected = await target(git, branch, remote);
   const { ref } = selected;
   const url = await git(['remote', 'get-url', selected.remote], 'Cannot read the upstream remote URL');
   const { https } = validateRepository(url);
-  const auth = remoteAuthentication(env, https, token);
+  const auth = remoteAuthentication(env, https, https && token === undefined ? await githubToken() : token);
   const output = await git([...auth.args, 'ls-remote', '--exit-code', '--', selected.remote, ref],
     'Cannot check the upstream commit. Check network access and GitHub credentials',
     { env: auth.env, timeout: 15000 });
@@ -181,7 +182,7 @@ export async function latestCommit(workingDirectory, { run = exec, token = proce
   return match[1];
 }
 
-export async function pullCheckout(workingDirectory, { run = exec, token = process.env.GITHUB_TOKEN, branch = '', remote } = {}) {
+export async function pullCheckout(workingDirectory, { run = exec, token, branch = '', remote } = {}) {
   const { git, env } = gitRunner(workingDirectory, run);
   branch = validateBranch(branch);
   await git(['rev-parse', '--show-toplevel'], 'Working directory is not a Git checkout, or Git is unavailable');
@@ -192,7 +193,7 @@ export async function pullCheckout(workingDirectory, { run = exec, token = proce
   const url = await git(['remote', 'get-url', selected.remote], 'Cannot read the upstream remote URL');
   const { https } = validateRepository(url);
 
-  const auth = remoteAuthentication(env, https, token);
+  const auth = remoteAuthentication(env, https, https && token === undefined ? await githubToken() : token);
   await git([...auth.args, 'fetch', '--no-tags', selected.remote, ref],
     'Git fetch failed. Check network access and GitHub credentials (SSH deploy key or GITHUB_TOKEN)', { env: auth.env });
   if (branch) {
