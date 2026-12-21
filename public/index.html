@@ -41,6 +41,11 @@
   <dialog id="instances-dialog">
     <h2>Instances</h2>
     <p class="muted">The local instance is always included. Remote instances require HTTPS and a NodeAdmin API key.</p>
+    <h3>This instance</h3>
+    <p id="local-key-status" class="muted" role="status"></p>
+    <div id="local-key-container" hidden>
+      <label>API key <input id="local-api-key" type="text" readonly autocomplete="off" spellcheck="false"></label>
+    </div>
     <div id="instances-list"></div>
     <form id="instances-form">
       <h3>Add instance</h3>

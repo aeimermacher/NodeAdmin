@@ -52,7 +52,8 @@ node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
 ```
 
 Set `NODEADMIN_API_KEY` to that value in the remote server's `.env`, protect the file with
-`chmod 600 .env`, and restart NodeAdmin. Expose that server through a TLS reverse proxy with
+`chmod 600 .env`, and restart NodeAdmin. The configured key is visible to logged-in users in
+that instance's **Instances** dialog. Expose that server through a TLS reverse proxy with
 a trusted certificate reachable by the main server. Use an HTTPS origin such as
 `https://nodeadmin.example.com` (no path); private certificate authorities must be trusted by
 Node.js on the main server. Configure the proxy to forward the `Authorization` header and allow
@@ -68,8 +69,8 @@ The API key grants service-management access, including the ability to run progr
 NodeAdmin user. It does not grant access to instance or GitHub credential settings. Keep keys
 private, use a different key for each remote, and restrict network access to trusted hosts. The
 main instance stores remote keys in plaintext in `data/instances.json` (or under `DATA_DIR`),
-with file mode `600` on Linux. Protect that directory and its backups. Keys are never returned
-to the browser after saving. Removing an instance only removes it from the main console; it does
+with file mode `600` on Linux. Protect that directory and its backups. Saved remote keys are never
+returned to the browser. Removing an instance only removes it from the main console; it does
 not revoke the key or alter remote services. To revoke or rotate a key, change or remove
 `NODEADMIN_API_KEY` on the remote, restart it, and remove and re-add the instance with the new key.
 The main console must itself be accessed over HTTPS or an SSH tunnel when entering keys.

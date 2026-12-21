@@ -87,6 +87,10 @@ app.use('/api/instances', (_req, res, next) => {
   next();
 });
 
+app.get('/api/instances/local-key', (_req, res) => {
+  res.json({ apiKey: API_KEY || null });
+});
+
 app.get('/api/instances', async (_req, res) => {
   res.json(await instances.list());
 });

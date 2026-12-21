@@ -82,27 +82,31 @@ test('instances persist safely, restrict remote access and forward only service 
     });
   `;
   const preload = `data:text/javascript;base64,${Buffer.from(mockFetch).toString('base64')}`;
-  child = spawn(process.execPath, ['--import', preload, 'src/server.js'], {
-    env: { ...process.env, HOST: '127.0.0.1', PORT: String(port), ADMIN_PASSWORD_HASH: await hashPassword(password), NODEADMIN_API_KEY: key },
-    stdio: 'ignore',
-  });
-  let ready = false;
-  for (let attempt = 0; attempt < 100; attempt++) {
-    if (child.exitCode !== null) throw new Error('NodeAdmin exited before becoming ready');
-    try {
-      await fetch(`${base}/api/me`);
-      ready = true;
-      break;
-    } catch {
-      await delay(50);
+  const passwordHash = await hashPassword(password);
+  async function startServer(apiKey) {
+    child = spawn(process.execPath, ['--import', preload, 'src/server.js'], {
+      env: { ...process.env, HOST: '127.0.0.1', PORT: String(port), ADMIN_PASSWORD_HASH: passwordHash, NODEADMIN_API_KEY: apiKey },
+      stdio: 'ignore',
+    });
+    for (let attempt = 0; attempt < 100; attempt++) {
+      if (child.exitCode !== null) throw new Error('NodeAdmin exited before becoming ready');
+      try {
+        await fetch(`${base}/api/me`);
+        return;
+      } catch {
+        await delay(50);
+      }
     }
+    throw new Error('NodeAdmin did not become ready');
   }
-  assert.ok(ready, 'NodeAdmin became ready');
+  await startServer(key);
   const bearer = { Authorization: `Bearer ${key}`, 'X-Requested-With': 'NodeAdmin' };
   assert.equal((await fetch(`${base}/api/services`, { headers: bearer })).status, 200);
   assert.equal((await fetch(`${base}/api/services`, { headers: { Authorization: `Bearer ${randomBytes(32).toString('base64url')}` } })).status, 401);
   assert.equal((await fetch(`${base}/api/settings/github`, { headers: bearer })).status, 401);
   assert.equal((await fetch(`${base}/api/instances`, { headers: bearer })).status, 401);
+  assert.equal((await fetch(`${base}/api/instances/local-key`)).status, 401);
+  assert.equal((await fetch(`${base}/api/instances/local-key`, { headers: bearer })).status, 401);
   assert.equal((await fetch(`${base}/api/services`, { method: 'POST', headers: { Authorization: `Bearer ${key}` } })).status, 403);
 
   const login = await fetch(`${base}/api/login`, {
@@ -111,7 +115,10 @@ test('instances persist safely, restrict remote access and forward only service 
   });
   assert.equal(login.status, 200);
   const headers = { Cookie: login.headers.get('set-cookie').split(';')[0], 'X-Requested-With': 'NodeAdmin', 'Content-Type': 'application/json' };
-  let response = await fetch(`${base}/api/instances`, { headers });
+  let response = await fetch(`${base}/api/instances/local-key`, { headers });
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await response.json(), { apiKey: key });
+  response = await fetch(`${base}/api/instances`, { headers });
   assert.equal(response.headers.get('cache-control'), 'no-store');
   assert.deepEqual(await response.json(), [first, second]);
   response = await fetch(`${base}/api/instances/${first.id}/proxy/settings/github`, { headers });
@@ -127,4 +134,18 @@ test('instances persist safely, restrict remote access and forward only service 
   response = await fetch(`${base}/api/instances/${first.id}`, { method: 'DELETE', headers });
   assert.equal(response.status, 204);
   assert.deepEqual(await instances.list(), [second]);
+
+  child.kill();
+  await new Promise((resolve) => child.once('exit', resolve));
+  await startServer('');
+  const loginWithoutKey = await fetch(`${base}/api/login`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'NodeAdmin' },
+    body: JSON.stringify({ password }),
+  });
+  assert.equal(loginWithoutKey.status, 200);
+  response = await fetch(`${base}/api/instances/local-key`, {
+    headers: { Cookie: loginWithoutKey.headers.get('set-cookie').split(';')[0] },
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { apiKey: null });
 });

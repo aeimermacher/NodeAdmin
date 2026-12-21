@@ -447,20 +447,43 @@ function renderInstances() {
     )));
 }
 
+let instancesDialogVersion = 0;
 $('#instances-btn').addEventListener('click', async () => {
+  const version = ++instancesDialogVersion;
   $('#instances-form').reset();
   $('#instances-error').hidden = true;
+  $('#local-api-key').value = '';
+  $('#local-key-container').hidden = true;
+  $('#local-key-status').textContent = 'Loading this instance API key...';
   $('#instances-dialog').showModal();
+  const localKeyRequest = api('GET', '/api/instances/local-key').then(({ apiKey }) => {
+    if (version !== instancesDialogVersion) return;
+    $('#local-api-key').value = apiKey || '';
+    $('#local-key-container').hidden = !apiKey;
+    $('#local-key-status').textContent = apiKey
+      ? 'Keep this key private. It grants service-management access.'
+      : 'No API key is configured. Set NODEADMIN_API_KEY and restart NodeAdmin.';
+  }).catch((error) => {
+    if (version === instancesDialogVersion) $('#local-key-status').textContent = `Unable to load API key: ${error.message}`;
+  });
   try {
     instances = await api('GET', '/api/instances');
-    renderInstances();
+    if (version === instancesDialogVersion) renderInstances();
   } catch (error) {
-    $('#instances-error').textContent = error.message;
-    $('#instances-error').hidden = false;
+    if (version === instancesDialogVersion) {
+      $('#instances-error').textContent = error.message;
+      $('#instances-error').hidden = false;
+    }
   }
+  await localKeyRequest;
 });
 $('#instances-close').addEventListener('click', () => $('#instances-dialog').close());
-$('#instances-dialog').addEventListener('close', () => $('#instances-form').reset());
+$('#instances-dialog').addEventListener('close', () => {
+  instancesDialogVersion++;
+  $('#instances-form').reset();
+  $('#local-api-key').value = '';
+  $('#local-key-container').hidden = true;
+});
 $('#instances-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   const form = event.target;
