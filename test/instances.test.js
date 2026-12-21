@@ -47,6 +47,7 @@ test('instances persist safely, restrict remote access and forward only service 
     ['GET', '/services', true], ['POST', '/services', true], ['POST', '/services/import', true],
     ['DELETE', '/services/import', true], ['POST', '/services/app/restart', true],
     ['GET', '/services/app/logs', true], ['GET', '/units', true],
+    ['GET', '/statistics', true], ['POST', '/statistics', false],
     ['GET', '/settings/github', false], ['GET', '/instances', false],
     ['POST', '/services/app/unknown', false], ['GET', '/services/../instances', false],
   ]) assert.equal(instances.serviceRoute(method, route), allowed, `${method} ${route}`);
@@ -102,6 +103,16 @@ test('instances persist safely, restrict remote access and forward only service 
   await startServer(key);
   const bearer = { Authorization: `Bearer ${key}`, 'X-Requested-With': 'NodeAdmin' };
   assert.equal((await fetch(`${base}/api/services`, { headers: bearer })).status, 200);
+  let statisticsResponse = await fetch(`${base}/api/statistics`);
+  assert.equal(statisticsResponse.status, 401);
+  statisticsResponse = await fetch(`${base}/api/statistics`, { headers: bearer });
+  assert.equal(statisticsResponse.status, 200);
+  assert.equal(statisticsResponse.headers.get('cache-control'), 'no-store');
+  const statistics = await statisticsResponse.json();
+  assert.ok(statistics.cpu === null || (statistics.cpu >= 0 && statistics.cpu <= 100));
+  assert.ok(statistics.memory.total > 0);
+  assert.ok(statistics.disk.total > 0);
+  assert.equal((await fetch(`${base}/api/statistics`, { method: 'POST', headers: bearer })).status, 401);
   assert.equal((await fetch(`${base}/api/services`, { headers: { Authorization: `Bearer ${randomBytes(32).toString('base64url')}` } })).status, 401);
   assert.equal((await fetch(`${base}/api/settings/github`, { headers: bearer })).status, 401);
   assert.equal((await fetch(`${base}/api/instances`, { headers: bearer })).status, 401);
@@ -123,6 +134,12 @@ test('instances persist safely, restrict remote access and forward only service 
   assert.deepEqual(await response.json(), [first, second]);
   response = await fetch(`${base}/api/instances/${first.id}/proxy/settings/github`, { headers });
   assert.equal(response.status, 404);
+  response = await fetch(`${base}/api/instances/${first.id}/proxy/statistics`, { headers });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    url: 'https://example.com/api/statistics',
+    method: 'GET', authorization: `Bearer ${key}`, body: null,
+  });
   response = await fetch(`${base}/api/instances/${first.id}/proxy/services/app/restart?detail=1`, {
     method: 'POST', headers, body: JSON.stringify({ test: true }),
   });

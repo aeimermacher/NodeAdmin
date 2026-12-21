@@ -65,6 +65,12 @@ actions, logs and deployment settings apply to the instance shown on the row. Re
 credentials and mail alerts remain configured independently on each server. Remote READMEs are
 shown as plain text. An unreachable instance is reported without hiding other services.
 
+The server resources section shows each instance's host-wide CPU and RAM usage averaged over
+up to the last minute, sampled every five seconds. CPU is averaged across all cores; RAM uses
+available memory (including reclaimable cache) on Linux. The RAM byte figures are the latest
+sample. Disk usage is the current used and total space on the root filesystem, not other mounts.
+Statistics appear even when an instance has no services. Update remote instances to see them.
+
 The API key grants service-management access, including the ability to run programs as the remote
 NodeAdmin user. It does not grant access to instance or GitHub credential settings. Keep keys
 private, use a different key for each remote, and restrict network access to trusted hosts. The

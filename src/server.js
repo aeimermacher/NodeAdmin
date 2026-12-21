@@ -7,6 +7,7 @@ import * as services from './services.js';
 import * as settings from './settings.js';
 import * as instances from './instances.js';
 import { startMonitor } from './monitor.js';
+import { startStatistics, statistics } from './statistics.js';
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || '127.0.0.1';
@@ -141,6 +142,11 @@ app.get('/api/services', async (req, res) => {
   res.json(await services.list());
 });
 
+app.get('/api/statistics', async (_req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json(await statistics());
+});
+
 app.post('/api/services', async (req, res) => {
   res.status(201).json(await services.create(req.body ?? {}));
 });
@@ -190,5 +196,6 @@ app.use((err, req, res, _next) => {
 
 app.listen(PORT, HOST, () => {
   console.log(`NodeAdmin listening on http://${HOST}:${PORT}`);
+  startStatistics();
   startMonitor();
 });

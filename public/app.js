@@ -174,6 +174,28 @@ function renderRow(instance, svc) {
   );
 }
 
+function renderStatistics(instance, result) {
+  const card = el('div', { className: 'statistics-card' }, el('strong', { textContent: instance.name }));
+  if (result.status === 'rejected') {
+    card.append(el('p', { className: 'form-error', textContent: `Statistics unavailable: ${result.reason.message}` }));
+    return card;
+  }
+  const { cpu, memory, disk } = result.value || {};
+  const validUsage = (value) => value && [value.percent, value.used, value.total].every(Number.isFinite);
+  if ((cpu !== null && !Number.isFinite(cpu)) || !validUsage(memory) || !validUsage(disk)) {
+    card.append(el('p', { className: 'form-error', textContent: 'Statistics unavailable: Invalid response' }));
+    return card;
+  }
+  const percent = (value) => `${value.toFixed(1)}%`;
+  const size = (value) => `${(value / 1024 ** 3).toFixed(1)} GiB`;
+  card.append(
+    el('div', { textContent: `CPU average: ${cpu === null ? 'Collecting...' : percent(cpu)}` }),
+    el('div', { textContent: `RAM average: ${percent(memory.percent)} (now ${size(memory.used)} / ${size(memory.total)})` }),
+    el('div', { textContent: `Root disk: ${percent(disk.percent)} (${size(disk.used)} / ${size(disk.total)})` }),
+  );
+  return card;
+}
+
 let refreshing = false;
 async function refresh() {
   if (refreshing) return;
@@ -181,7 +203,10 @@ async function refresh() {
   try {
     instances = await api('GET', '/api/instances');
     const targets = [localInstance, ...instances];
-    const results = await Promise.allSettled(targets.map((instance) => api('GET', instancePath(instance, '/api/services'))));
+    const [results, statistics] = await Promise.all([
+      Promise.allSettled(targets.map((instance) => api('GET', instancePath(instance, '/api/services')))),
+      Promise.allSettled(targets.map((instance) => api('GET', instancePath(instance, '/api/statistics')))),
+    ]);
     const rows = [];
     const errors = [];
     results.forEach((result, index) => {
@@ -192,6 +217,7 @@ async function refresh() {
       }
     });
     $('#services').replaceChildren(...rows);
+    $('#statistics').replaceChildren(...statistics.map((result, index) => renderStatistics(targets[index], result)));
     $('#empty').hidden = rows.length > 0 || errors.length > 0;
     $('#instance-errors').textContent = errors.join('; ');
     $('#instance-errors').hidden = errors.length === 0;
