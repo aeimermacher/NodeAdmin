@@ -16,6 +16,7 @@ function gitRunner(workingDirectory, run) {
   if (!workingDirectory) fail(400, 'This service has no working directory');
   const env = { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_SSH_COMMAND: 'ssh -o BatchMode=yes' };
   delete env.GITHUB_TOKEN;
+  delete env.NODEADMIN_API_KEY;
   const git = async (args, message, options = {}) => {
     try {
       const { stdout } = await run('git', args, {

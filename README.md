@@ -42,6 +42,38 @@ NodeAdmin listens on `127.0.0.1:3000` by default. Either:
 
 Do not expose it over plain HTTP on a public interface: it can run arbitrary programs as its user.
 
+## Managing multiple instances
+
+One NodeAdmin console can show and manage services from multiple NodeAdmin installations.
+Install and update NodeAdmin on each server. On each remote server, generate a unique key:
+
+```bash
+node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
+```
+
+Set `NODEADMIN_API_KEY` to that value in the remote server's `.env`, protect the file with
+`chmod 600 .env`, and restart NodeAdmin. Expose that server through a TLS reverse proxy with
+a trusted certificate reachable by the main server. Use an HTTPS origin such as
+`https://nodeadmin.example.com` (no path); private certificate authorities must be trusted by
+Node.js on the main server. Configure the proxy to forward the `Authorization` header and allow
+long-running requests for pull/build operations.
+
+On the main console, open **Instances** and add the remote server's name, HTTPS URL and API key.
+All services appear together, labeled by instance. Add and import dialogs select the destination;
+actions, logs and deployment settings apply to the instance shown on the row. Remote GitHub
+credentials and mail alerts remain configured independently on each server. Remote READMEs are
+shown as plain text. An unreachable instance is reported without hiding other services.
+
+The API key grants service-management access, including the ability to run programs as the remote
+NodeAdmin user. It does not grant access to instance or GitHub credential settings. Keep keys
+private, use a different key for each remote, and restrict network access to trusted hosts. The
+main instance stores remote keys in plaintext in `data/instances.json` (or under `DATA_DIR`),
+with file mode `600` on Linux. Protect that directory and its backups. Keys are never returned
+to the browser after saving. Removing an instance only removes it from the main console; it does
+not revoke the key or alter remote services. To revoke or rotate a key, change or remove
+`NODEADMIN_API_KEY` on the remote, restart it, and remove and re-add the instance with the new key.
+The main console must itself be accessed over HTTPS or an SSH tunnel when entering keys.
+
 ## Adding a service
 
 - **GitHub repository** (optional): HTTPS or SSH URL, e.g. `https://github.com/owner/repo.git`.

@@ -44,6 +44,19 @@ test('private HTTPS credentials are scoped to fetch and never command arguments'
   assert.ok(calls.filter((call) => call !== fetch).every((call) => !call.options.env.GITHUB_TOKEN));
 });
 
+test('instance API keys are not inherited by Git', async () => {
+  const previous = process.env.NODEADMIN_API_KEY;
+  process.env.NODEADMIN_API_KEY = 'test-instance-key';
+  try {
+    const { calls, run } = checkout();
+    await pullCheckout('/apps/api', { run, token: '' });
+    assert.ok(calls.every((call) => !call.options.env.NODEADMIN_API_KEY));
+  } finally {
+    if (previous === undefined) delete process.env.NODEADMIN_API_KEY;
+    else process.env.NODEADMIN_API_KEY = previous;
+  }
+});
+
 test('reads the live upstream commit without fetching and scopes HTTPS credentials', async () => {
   const hash = 'a'.repeat(40);
   const { calls, run: baseRun } = checkout();

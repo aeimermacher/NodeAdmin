@@ -21,20 +21,39 @@
       <div>
         <button id="add-btn" class="primary">Add service</button>
         <button id="import-btn">Import existing</button>
+        <button id="instances-btn">Instances</button>
         <button id="settings-btn">Settings</button>
         <button id="logout-btn">Log out</button>
       </div>
     </header>
     <main>
+      <p id="instance-errors" class="form-error" role="status" hidden></p>
       <table>
         <thead>
-          <tr><th>Name</th><th>Status</th><th>PID</th><th>Since</th><th>Autostart</th><th>Git commits</th><th></th></tr>
+          <tr><th>Instance</th><th>Name</th><th>Status</th><th>PID</th><th>Since</th><th>Autostart</th><th>Git commits</th><th></th></tr>
         </thead>
         <tbody id="services"></tbody>
       </table>
       <p id="empty" class="muted" hidden>No services yet. Click "Add service" to register one.</p>
     </main>
   </section>
+
+  <dialog id="instances-dialog">
+    <h2>Instances</h2>
+    <p class="muted">The local instance is always included. Remote instances require HTTPS and a NodeAdmin API key.</p>
+    <div id="instances-list"></div>
+    <form id="instances-form">
+      <h3>Add instance</h3>
+      <label>Name <input name="instanceName" required maxlength="100" placeholder="Production server"></label>
+      <label>HTTPS URL <input name="url" type="url" required placeholder="https://nodeadmin.example.com"></label>
+      <label>API key <input name="apiKey" type="password" required autocomplete="off" spellcheck="false"></label>
+      <p id="instances-error" class="form-error" role="alert" hidden></p>
+      <div class="actions">
+        <button type="button" id="instances-close">Close</button>
+        <button type="submit" id="instances-add" class="primary">Add instance</button>
+      </div>
+    </form>
+  </dialog>
 
   <dialog id="settings-dialog">
     <form id="settings-form">
@@ -57,6 +76,7 @@
   <dialog id="add-dialog">
     <form id="add-form" method="dialog">
       <h2>Add service</h2>
+      <label>Instance <select name="instance"></select></label>
       <label>Name <input name="name" required pattern="[a-z0-9][a-z0-9\-]{0,62}" placeholder="my-api"></label>
       <label>Description <input name="description" placeholder="My API server"></label>
       <label>GitHub repository (optional) <input name="repository" placeholder="https://github.com/owner/repo.git" autocomplete="off" spellcheck="false"></label>
@@ -77,6 +97,7 @@
   <dialog id="import-dialog">
     <form id="import-form" method="dialog">
       <h2>Import existing service</h2>
+      <label>Instance <select name="instance"></select></label>
       <label>Scope
         <select name="scope">
           <option value="system">System (/etc/systemd/system)</option>

@@ -3,12 +3,16 @@ let refreshTimer = null;
 let logsFor = null;
 let editingService = null;
 const pendingActions = new Map();
+let instances = [];
+const localInstance = { id: '', name: 'Local' };
+const instancePath = (instance, url) => instance.id ? `/api/instances/${encodeURIComponent(instance.id)}/proxy${url.slice(4)}` : url;
+const actionKey = (instance, name) => `${instance.id}:${name}`;
 
 async function api(method, url, body) {
   const headers = { 'X-Requested-With': 'NodeAdmin' };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   const res = await fetch(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
-  if (res.status === 401 && url !== '/api/login') {
+  if (res.status === 401 && url !== '/api/login' && !url.includes('/proxy/')) {
     showLogin();
     throw new Error('Session expired');
   }
@@ -37,6 +41,7 @@ function toast(message, isError = true) {
 function showLogin() {
   clearInterval(refreshTimer);
   if ($('#settings-dialog').open) $('#settings-dialog').close();
+  if ($('#instances-dialog').open) $('#instances-dialog').close();
   $('#app-view').hidden = true;
   $('#login-view').hidden = false;
 }
@@ -56,46 +61,47 @@ function stateClass(state) {
   return 'off';
 }
 
-async function doAction(name, action, branch = '') {
-  if (pendingActions.has(name)) return;
-  if (action === 'update' && !confirm(`Pull ${branch ? `branch "${branch}"` : 'the upstream GitHub branch'}, run the configured build and restart "${name}"?`)) return;
-  pendingActions.set(name, action);
+async function doAction(instance, name, action, branch = '') {
+  const key = actionKey(instance, name);
+  if (pendingActions.has(key)) return;
+  if (action === 'update' && !confirm(`Pull ${branch ? `branch "${branch}"` : 'the upstream GitHub branch'}, run the configured build and restart "${name}" on ${instance.name}?`)) return;
+  pendingActions.set(key, action);
   refresh();
   try {
-    const status = await api('POST', `/api/services/${encodeURIComponent(name)}/${action}`, {});
+    const status = await api('POST', instancePath(instance, `/api/services/${encodeURIComponent(name)}/${action}`), {});
     if (action === 'update' && status.activeState !== 'active') {
-      toast(`${name}: source updated and restart requested; service is ${status.activeState}. Check logs.`);
+      toast(`${instance.name} / ${name}: source updated and restart requested; service is ${status.activeState}. Check logs.`);
     } else {
-      toast(`${name}: ${action === 'update' ? 'pulled, built if configured, and restarted' : `${action} OK`}`, false);
+      toast(`${instance.name} / ${name}: ${action === 'update' ? 'pulled, built if configured, and restarted' : `${action} OK`}`, false);
     }
   } catch (err) {
-    toast(`${name}: ${err.message}`);
+    toast(`${instance.name} / ${name}: ${err.message}`);
   } finally {
-    pendingActions.delete(name);
+    pendingActions.delete(key);
     refresh();
   }
 }
 
-async function removeService(svc) {
+async function removeService(instance, svc) {
   const question = svc.managed
-    ? `Remove service "${svc.name}"? It will be stopped and its unit file deleted.`
-    : `Remove "${svc.name}" from the panel? The unit ${svc.unit} itself is left untouched.`;
+    ? `Remove service "${svc.name}" on ${instance.name}? It will be stopped and its unit file deleted.`
+    : `Remove "${svc.name}" on ${instance.name} from the panel? The unit ${svc.unit} itself is left untouched.`;
   if (!confirm(question)) return;
   const name = svc.name;
   try {
-    await api('DELETE', `/api/services/${encodeURIComponent(name)}`);
-    toast(`${name} removed`, false);
+    await api('DELETE', instancePath(instance, `/api/services/${encodeURIComponent(name)}`));
+    toast(`${instance.name} / ${name} removed`, false);
   } catch (err) {
     toast(err.message);
   }
   refresh();
 }
 
-function renderRow(svc) {
+function renderRow(instance, svc) {
   const st = svc.status || {};
   const git = svc.git || {};
   const active = st.activeState === 'active';
-  const pending = pendingActions.get(svc.name);
+  const pending = pendingActions.get(actionKey(instance, svc.name));
   const runningDiffers = git.latestCommit && git.runningCommit && git.latestCommit !== git.runningCommit;
   const checkoutDiffers = git.latestCommit && git.checkoutCommit && git.latestCommit !== git.checkoutCommit;
   const runningDiffersFromCheckout = git.runningCommit && git.checkoutCommit && git.runningCommit !== git.checkoutCommit;
@@ -106,6 +112,7 @@ function renderRow(svc) {
   return el(
     'tr',
     {},
+    el('td', { textContent: instance.name }),
     el(
       'td',
       {},
@@ -119,7 +126,7 @@ function renderRow(svc) {
             textContent: 'README',
             onclick: (e) => {
               e.preventDefault();
-              openReadme(svc.name);
+              openReadme(instance, svc.name);
             },
           })
         : '',
@@ -132,7 +139,7 @@ function renderRow(svc) {
     })),
     el('td', { textContent: st.pid ?? '' }),
     el('td', { textContent: active && st.since ? st.since : '' }),
-    el('td', {}, btn(st.enabled ? 'On' : 'Off', () => doAction(svc.name, st.enabled ? 'disable' : 'enable'))),
+    el('td', {}, btn(st.enabled ? 'On' : 'Off', () => doAction(instance, svc.name, st.enabled ? 'disable' : 'enable'))),
     el('td', { className: runningDiffers || checkoutDiffers || runningDiffersFromCheckout ? 'commit-status outdated' : 'commit-status' },
       el('div', {}, 'Running: ', el('span', {
         className: 'mono', textContent: commit(git.runningCommit),
@@ -156,13 +163,13 @@ function renderRow(svc) {
     el(
       'td',
       { className: 'row-actions' },
-      btn('Start', () => doAction(svc.name, 'start'), active),
-      btn('Stop', () => doAction(svc.name, 'stop'), !active),
-      btn('Restart', () => doAction(svc.name, 'restart')),
-      btn('Pull & restart', () => doAction(svc.name, 'update', svc.deploymentBranch), !svc.workingDirectory),
-      btn('Edit', () => openEdit(svc.name), !svc.workingDirectory),
-      btn('Logs', () => openLogs(svc.name)),
-      btn(svc.managed ? 'Remove' : 'Unregister', () => removeService(svc), false, 'danger'),
+      btn('Start', () => doAction(instance, svc.name, 'start'), active),
+      btn('Stop', () => doAction(instance, svc.name, 'stop'), !active),
+      btn('Restart', () => doAction(instance, svc.name, 'restart')),
+      btn('Pull & restart', () => doAction(instance, svc.name, 'update', svc.deploymentBranch), !svc.workingDirectory),
+      btn('Edit', () => openEdit(instance, svc.name), !svc.workingDirectory),
+      btn('Logs', () => openLogs(instance, svc.name)),
+      btn(svc.managed ? 'Remove' : 'Unregister', () => removeService(instance, svc), false, 'danger'),
     ),
   );
 }
@@ -172,9 +179,22 @@ async function refresh() {
   if (refreshing) return;
   refreshing = true;
   try {
-    const list = await api('GET', '/api/services');
-    $('#services').replaceChildren(...list.map(renderRow));
-    $('#empty').hidden = list.length > 0;
+    instances = await api('GET', '/api/instances');
+    const targets = [localInstance, ...instances];
+    const results = await Promise.allSettled(targets.map((instance) => api('GET', instancePath(instance, '/api/services'))));
+    const rows = [];
+    const errors = [];
+    results.forEach((result, index) => {
+      if (result.status === 'fulfilled' && Array.isArray(result.value)) {
+        rows.push(...result.value.map((svc) => renderRow(targets[index], svc)));
+      } else {
+        errors.push(`${targets[index].name}: ${result.status === 'rejected' ? result.reason.message : 'Invalid service list'}`);
+      }
+    });
+    $('#services').replaceChildren(...rows);
+    $('#empty').hidden = rows.length > 0 || errors.length > 0;
+    $('#instance-errors').textContent = errors.join('; ');
+    $('#instance-errors').hidden = errors.length === 0;
   } catch (err) {
     toast(err.message);
   } finally {
@@ -185,41 +205,42 @@ async function refresh() {
 async function loadLogs() {
   $('#logs').textContent = 'Loading...';
   try {
-    $('#logs').textContent = (await api('GET', `/api/services/${encodeURIComponent(logsFor)}/logs?lines=300`)) || '(no output)';
+    $('#logs').textContent = (await api('GET', instancePath(logsFor.instance, `/api/services/${encodeURIComponent(logsFor.name)}/logs?lines=300`))) || '(no output)';
     $('#logs').scrollTop = $('#logs').scrollHeight;
   } catch (err) {
     $('#logs').textContent = err.message;
   }
 }
 
-function openLogs(name) {
-  logsFor = name;
-  $('#logs-title').textContent = `Logs: ${name}`;
+function openLogs(instance, name) {
+  logsFor = { instance, name };
+  $('#logs-title').textContent = `Logs: ${name} (${instance.name})`;
   $('#logs-dialog').showModal();
   loadLogs();
 }
 
-async function openReadme(name) {
-  $('#readme-title').textContent = `README: ${name}`;
+async function openReadme(instance, name) {
+  $('#readme-title').textContent = `README: ${name} (${instance.name})`;
   $('#readme-file').textContent = '';
   $('#readme').textContent = 'Loading...';
   $('#readme-dialog').showModal();
   try {
-    const { file, html } = await api('GET', `/api/services/${encodeURIComponent(name)}/readme`);
+    const { file, html } = await api('GET', instancePath(instance, `/api/services/${encodeURIComponent(name)}/readme`));
     $('#readme-file').textContent = file;
     // Server renders with raw HTML disabled, so this is escaped markup only.
-    $('#readme').innerHTML = html || '<p>(empty)</p>';
+    if (instance.id) $('#readme').textContent = new DOMParser().parseFromString(html || '(empty)', 'text/html').body.textContent;
+    else $('#readme').innerHTML = html || '<p>(empty)</p>';
   } catch (err) {
     $('#readme').textContent = err.message;
   }
 }
 
-async function openEdit(name) {
-  const editing = { name };
+async function openEdit(instance, name) {
+  const editing = { name, instance };
   editingService = editing;
   const form = $('#edit-form');
   form.reset();
-  $('#edit-title').textContent = `Edit service: ${name}`;
+  $('#edit-title').textContent = `Edit service: ${name} (${instance.name})`;
   $('#edit-remote').textContent = 'Loading repository...';
   $('#edit-error').hidden = true;
   form.repository.disabled = true;
@@ -228,7 +249,7 @@ async function openEdit(name) {
   $('#edit-save').disabled = true;
   $('#edit-dialog').showModal();
   try {
-    const data = await api('GET', `/api/services/${encodeURIComponent(name)}/repository`);
+    const data = await api('GET', instancePath(instance, `/api/services/${encodeURIComponent(name)}/repository`));
     if (editingService !== editing) return;
     form.repository.value = data.repository;
     form.branch.value = data.branch;
@@ -253,17 +274,17 @@ async function openEdit(name) {
 $('#edit-cancel').addEventListener('click', () => $('#edit-dialog').close());
 $('#edit-dialog').addEventListener('close', () => { editingService = null; });
 $('#edit-dialog').addEventListener('cancel', (event) => {
-  if (editingService && pendingActions.has(editingService.name)) event.preventDefault();
+  if (editingService && pendingActions.has(actionKey(editingService.instance, editingService.name))) event.preventDefault();
 });
 $('#edit-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   const editing = editingService;
-  if (!editing || pendingActions.has(editing.name)) return;
+  if (!editing || pendingActions.has(actionKey(editing.instance, editing.name))) return;
   const form = event.target;
   const repository = form.repository.value.trim();
   const branch = form.branch.value.trim();
   const buildCommand = form.buildCommand.value.trim();
-  pendingActions.set(editing.name, 'edit');
+  pendingActions.set(actionKey(editing.instance, editing.name), 'edit');
   form.repository.disabled = true;
   form.branch.disabled = true;
   form.buildCommand.disabled = true;
@@ -272,14 +293,14 @@ $('#edit-form').addEventListener('submit', async (event) => {
   $('#edit-error').hidden = true;
   refresh();
   try {
-    await api('PATCH', `/api/services/${encodeURIComponent(editing.name)}`, { repository, branch, buildCommand });
+    await api('PATCH', instancePath(editing.instance, `/api/services/${encodeURIComponent(editing.name)}`), { repository, branch, buildCommand });
     $('#edit-dialog').close();
-    toast(`${editing.name}: deployment settings saved`, false);
+    toast(`${editing.instance.name} / ${editing.name}: deployment settings saved`, false);
   } catch (err) {
     $('#edit-error').textContent = err.message;
     $('#edit-error').hidden = false;
   } finally {
-    pendingActions.delete(editing.name);
+    pendingActions.delete(actionKey(editing.instance, editing.name));
     form.repository.disabled = false;
     form.branch.disabled = false;
     form.buildCommand.disabled = false;
@@ -396,7 +417,75 @@ $('#settings-remove').addEventListener('click', () => {
   }
 });
 
-$('#add-btn').addEventListener('click', () => $('#add-dialog').showModal());
+function populateInstances(select) {
+  select.replaceChildren(...[localInstance, ...instances].map((instance) =>
+    el('option', { value: instance.id, textContent: instance.name })));
+}
+
+function selectedInstance(select) {
+  const instance = [localInstance, ...instances].find((item) => item.id === select.value);
+  if (!instance) throw new Error('Instance is no longer available');
+  return instance;
+}
+
+function renderInstances() {
+  $('#instances-list').replaceChildren(...instances.map((instance) =>
+    el('div', { className: 'instance-entry' },
+      el('span', { textContent: `${instance.name} (${instance.url})` }),
+      el('button', { type: 'button', textContent: 'Remove', onclick: async () => {
+        if (!confirm(`Remove ${instance.name} from this console? Services on the instance will not be changed.`)) return;
+        try {
+          await api('DELETE', `/api/instances/${encodeURIComponent(instance.id)}`);
+          instances = instances.filter((item) => item.id !== instance.id);
+          renderInstances();
+          refresh();
+        } catch (error) {
+          $('#instances-error').textContent = error.message;
+          $('#instances-error').hidden = false;
+        }
+      } }),
+    )));
+}
+
+$('#instances-btn').addEventListener('click', async () => {
+  $('#instances-form').reset();
+  $('#instances-error').hidden = true;
+  $('#instances-dialog').showModal();
+  try {
+    instances = await api('GET', '/api/instances');
+    renderInstances();
+  } catch (error) {
+    $('#instances-error').textContent = error.message;
+    $('#instances-error').hidden = false;
+  }
+});
+$('#instances-close').addEventListener('click', () => $('#instances-dialog').close());
+$('#instances-dialog').addEventListener('close', () => $('#instances-form').reset());
+$('#instances-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const form = event.target;
+  $('#instances-add').disabled = true;
+  $('#instances-error').hidden = true;
+  try {
+    await api('POST', '/api/instances', {
+      name: form.instanceName.value, url: form.url.value, apiKey: form.apiKey.value,
+    });
+    form.reset();
+    instances = await api('GET', '/api/instances');
+    renderInstances();
+    refresh();
+  } catch (error) {
+    $('#instances-error').textContent = error.message;
+    $('#instances-error').hidden = false;
+  } finally {
+    $('#instances-add').disabled = false;
+  }
+});
+
+$('#add-btn').addEventListener('click', () => {
+  populateInstances($('#add-form').instance);
+  $('#add-dialog').showModal();
+});
 $('#add-cancel').addEventListener('click', () => $('#add-dialog').close());
 let creatingService = false;
 $('#add-dialog').addEventListener('cancel', (event) => {
@@ -412,7 +501,8 @@ $('#add-form').addEventListener('submit', async (e) => {
   $('#add-create').textContent = f.repository.value.trim() ? 'Cloning & creating...' : 'Creating...';
   $('#add-cancel').disabled = true;
   try {
-    await api('POST', '/api/services', {
+    const instance = selectedInstance(f.instance);
+    await api('POST', instancePath(instance, '/api/services'), {
       name: f.name.value.trim(),
       description: f.description.value.trim(),
       repository: f.repository.value.trim(),
@@ -423,7 +513,7 @@ $('#add-form').addEventListener('submit', async (e) => {
       autostart: f.autostart.checked,
       start: f.start.checked,
     });
-    toast(`${f.name.value} created`, false);
+    toast(`${instance.name} / ${f.name.value} created`, false);
     f.reset();
     $('#add-dialog').close();
     refresh();
@@ -440,30 +530,36 @@ $('#add-form').addEventListener('submit', async (e) => {
 async function loadUnitOptions() {
   const scope = $('#import-form').scope.value;
   try {
-    const units = await api('GET', `/api/units?scope=${scope}`);
-    $('#unit-options').replaceChildren(...units.map((u) => el('option', { value: u })));
+    const instance = selectedInstance($('#import-form').instance);
+    const units = await api('GET', instancePath(instance, `/api/units?scope=${scope}`));
+    if ($('#import-form').instance.value === instance.id && $('#import-form').scope.value === scope) {
+      $('#unit-options').replaceChildren(...units.map((u) => el('option', { value: u })));
+    }
   } catch (err) {
     toast(err.message);
   }
 }
 
 $('#import-btn').addEventListener('click', () => {
+  populateInstances($('#import-form').instance);
   $('#import-dialog').showModal();
   loadUnitOptions();
 });
 $('#import-form').scope.addEventListener('change', loadUnitOptions);
+$('#import-form').instance.addEventListener('change', loadUnitOptions);
 $('#import-cancel').addEventListener('click', () => $('#import-dialog').close());
 
 $('#import-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const f = e.target;
   try {
-    const svc = await api('POST', '/api/services/import', {
+    const instance = selectedInstance(f.instance);
+    const svc = await api('POST', instancePath(instance, '/api/services/import'), {
       scope: f.scope.value,
       unit: f.unit.value.trim(),
       name: f.name.value.trim(),
     });
-    toast(`${svc.unit} imported as ${svc.name}`, false);
+    toast(`${instance.name} / ${svc.unit} imported as ${svc.name}`, false);
     f.reset();
     $('#import-dialog').close();
     refresh();

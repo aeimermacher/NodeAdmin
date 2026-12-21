@@ -29,6 +29,7 @@ const childEnv = {
   ...process.env,
   XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR || `/run/user/${process.getuid?.()}`,
 };
+delete childEnv.NODEADMIN_API_KEY;
 
 export class HttpError extends Error {
   constructor(status, message) {

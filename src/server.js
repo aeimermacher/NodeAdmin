@@ -1,17 +1,24 @@
 import express from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { timingSafeEqual } from 'node:crypto';
 import * as auth from './auth.js';
 import * as services from './services.js';
 import * as settings from './settings.js';
+import * as instances from './instances.js';
 import { startMonitor } from './monitor.js';
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || '127.0.0.1';
 const PASSWORD_HASH = process.env.ADMIN_PASSWORD_HASH;
+const API_KEY = process.env.NODEADMIN_API_KEY;
 
 if (!PASSWORD_HASH) {
   console.error('ADMIN_PASSWORD_HASH is not set. Generate one with: npm run hash-password');
+  process.exit(1);
+}
+if (API_KEY && !instances.validKey(API_KEY)) {
+  console.error('NODEADMIN_API_KEY must be a generated NodeAdmin API key. See README.');
   process.exit(1);
 }
 
@@ -62,8 +69,44 @@ app.post('/api/logout', (req, res) => {
 });
 
 app.use('/api', (req, res, next) => {
-  if (!auth.getSession(req)) return res.status(401).json({ error: 'Not authenticated' });
+  if (auth.getSession(req)) return next();
+  const supplied = req.get('Authorization')?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1];
+  if (API_KEY && supplied && instances.serviceRoute(req.method, req.path)) {
+    if (auth.isRateLimited(req.ip)) return res.status(429).json({ error: 'Too many failed attempts, try again later' });
+    if (timingSafeEqual(Buffer.from(supplied), Buffer.from(API_KEY))) {
+      auth.clearFailedLogins(req.ip);
+      return next();
+    }
+    auth.recordFailedLogin(req.ip);
+  }
+  return res.status(401).json({ error: 'Not authenticated' });
+});
+
+app.use('/api/instances', (_req, res, next) => {
+  res.set('Cache-Control', 'no-store');
   next();
+});
+
+app.get('/api/instances', async (_req, res) => {
+  res.json(await instances.list());
+});
+
+app.post('/api/instances', async (req, res) => {
+  res.status(201).json(await instances.add(req.body ?? {}));
+});
+
+app.delete('/api/instances/:id', async (req, res) => {
+  await instances.remove(req.params.id);
+  res.status(204).end();
+});
+
+app.use('/api/instances/:id/proxy', async (req, res) => {
+  if (!instances.serviceRoute(req.method, req.path)) return res.status(404).json({ error: 'Not found' });
+  const entry = await instances.get(req.params.id);
+  const query = new URL(req.originalUrl, 'http://localhost').search;
+  const result = await instances.request(entry, req.method, req.path, query, req.method === 'GET' || req.method === 'DELETE' ? undefined : req.body);
+  if (result.type) res.set('Content-Type', result.type);
+  res.status(result.status).send(result.body);
 });
 
 app.use('/api/settings', (_req, res, next) => {
