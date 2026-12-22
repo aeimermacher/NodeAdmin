@@ -7,6 +7,9 @@ let instances = [];
 const localInstance = { id: '', name: 'Local' };
 const instancePath = (instance, url) => instance.id ? `/api/instances/${encodeURIComponent(instance.id)}/proxy${url.slice(4)}` : url;
 const actionKey = (instance, name) => `${instance.id}:${name}`;
+const compareInstanceNames = (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) ||
+  a.name.localeCompare(b.name);
+const sortedInstances = (items) => [...items].sort(compareInstanceNames);
 
 async function api(method, url, body) {
   const headers = { 'X-Requested-With': 'NodeAdmin' };
@@ -206,7 +209,7 @@ function refresh() {
 async function refreshDashboard() {
   try {
     instances = await api('GET', '/api/instances');
-    const targets = [localInstance, ...instances];
+    const targets = [localInstance, ...sortedInstances(instances)];
     const [results, statistics] = await Promise.all([
       Promise.allSettled(targets.map((instance) => api('GET', instancePath(instance, '/api/services')))),
       Promise.allSettled(targets.map((instance) => api('GET', instancePath(instance, '/api/statistics')))),
@@ -235,7 +238,7 @@ $('#refresh-git-btn').addEventListener('click', async () => {
   button.disabled = true;
   button.textContent = 'Refreshing...';
   try {
-    const targets = [localInstance, ...await api('GET', '/api/instances')];
+    const targets = [localInstance, ...sortedInstances(await api('GET', '/api/instances'))];
     const results = await Promise.allSettled(targets.map((instance) =>
       api('POST', instancePath(instance, '/api/services/refresh-commits'))));
     const errors = results.flatMap((result, index) =>
@@ -467,7 +470,7 @@ $('#settings-remove').addEventListener('click', () => {
 });
 
 function populateInstances(select) {
-  select.replaceChildren(...[localInstance, ...instances].map((instance) =>
+  select.replaceChildren(...[localInstance, ...sortedInstances(instances)].map((instance) =>
     el('option', { value: instance.id, textContent: instance.name })));
 }
 
@@ -478,7 +481,7 @@ function selectedInstance(select) {
 }
 
 function renderInstances() {
-  $('#instances-list').replaceChildren(...instances.map((instance) =>
+  $('#instances-list').replaceChildren(...sortedInstances(instances).map((instance) =>
     el('div', { className: 'instance-entry' },
       el('span', { textContent: `${instance.name} (${instance.url})` }),
       el('button', { type: 'button', textContent: 'Remove', onclick: async () => {

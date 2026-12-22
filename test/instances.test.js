@@ -32,7 +32,7 @@ test('instances persist safely, restrict remote access and forward only service 
     instances.add({ name: 'Remote', url: 'https://example.com', apiKey: key }),
     instances.add({ name: 'Other', url: 'https://other.example.com', apiKey: key }),
   ]);
-  assert.deepEqual(await instances.list(), [first, second]);
+  assert.deepEqual(await instances.list(), [second, first]);
   assert.equal(first.url, 'https://example.com');
   assert.equal(Object.hasOwn(first, 'apiKey'), false);
   if (process.platform !== 'win32') {
@@ -134,7 +134,7 @@ test('instances persist safely, restrict remote access and forward only service 
   assert.deepEqual(await response.json(), { apiKey: key });
   response = await fetch(`${base}/api/instances`, { headers });
   assert.equal(response.headers.get('cache-control'), 'no-store');
-  assert.deepEqual(await response.json(), [first, second]);
+  assert.deepEqual(await response.json(), [second, first]);
   response = await fetch(`${base}/api/instances/${first.id}/proxy/settings/github`, { headers });
   assert.equal(response.status, 404);
   response = await fetch(`${base}/api/instances/${first.id}/proxy/statistics`, { headers });

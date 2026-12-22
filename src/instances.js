@@ -59,7 +59,10 @@ function publicEntry({ id, name, url }) {
 }
 
 export async function list() {
-  return (await load()).map(publicEntry);
+  return (await load())
+    .map(publicEntry)
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) ||
+      a.name.localeCompare(b.name));
 }
 
 export async function get(id) {
