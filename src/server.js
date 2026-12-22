@@ -142,6 +142,11 @@ app.get('/api/services', async (req, res) => {
   res.json(await services.list());
 });
 
+app.post('/api/services/refresh-commits', (_req, res) => {
+  services.clearCommitChecks();
+  res.status(204).end();
+});
+
 app.get('/api/statistics', async (_req, res) => {
   res.set('Cache-Control', 'no-store');
   res.json(await statistics());

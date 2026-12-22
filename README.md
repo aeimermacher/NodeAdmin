@@ -108,6 +108,9 @@ are highlighted; a difference can also mean the checkout was ahead of or diverge
 The checkout commit is available even for existing or externally restarted services and dirty
 working trees, but may not be the commit the running process started with. Remote checks run
 in the background approximately once per minute and use the credentials below.
+Use **Refresh all** in the Git commits column to check again on every configured instance;
+the checks run in the background and do not pull changes or restart services. Update remote
+instances to support this button.
 Errors are shown in the list. The running commit is unknown for existing services until
 NodeAdmin starts or restarts them with a clean checkout. It becomes unknown again after an
 external or automatic restart, or if the service cannot be identified by its systemd invocation.

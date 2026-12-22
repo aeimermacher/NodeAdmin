@@ -196,10 +196,14 @@ function renderStatistics(instance, result) {
   return card;
 }
 
-let refreshing = false;
-async function refresh() {
-  if (refreshing) return;
-  refreshing = true;
+let refreshing = null;
+function refresh() {
+  if (refreshing) return refreshing;
+  refreshing = refreshDashboard().finally(() => { refreshing = null; });
+  return refreshing;
+}
+
+async function refreshDashboard() {
   try {
     instances = await api('GET', '/api/instances');
     const targets = [localInstance, ...instances];
@@ -223,10 +227,29 @@ async function refresh() {
     $('#instance-errors').hidden = errors.length === 0;
   } catch (err) {
     toast(err.message);
-  } finally {
-    refreshing = false;
   }
 }
+
+$('#refresh-git-btn').addEventListener('click', async () => {
+  const button = $('#refresh-git-btn');
+  button.disabled = true;
+  button.textContent = 'Refreshing...';
+  try {
+    const targets = [localInstance, ...await api('GET', '/api/instances')];
+    const results = await Promise.allSettled(targets.map((instance) =>
+      api('POST', instancePath(instance, '/api/services/refresh-commits'))));
+    const errors = results.flatMap((result, index) =>
+      result.status === 'rejected' ? [`${targets[index].name}: ${result.reason.message}`] : []);
+    if (refreshing) await refreshing;
+    await refresh();
+    if (errors.length) toast(`Could not refresh Git checks: ${errors.join('; ')}`);
+  } catch (err) {
+    toast(`Could not refresh Git checks: ${err.message}`);
+  } finally {
+    button.disabled = false;
+    button.textContent = 'Refresh all';
+  }
+});
 
 async function loadLogs() {
   $('#logs').textContent = 'Loading...';

@@ -142,6 +142,14 @@ test('service creation and updates run Git before systemd and stop on Git failur
   assert.equal(api.git.latestCommit, latest);
   assert.notEqual(api.git.runningCommit, api.git.latestCommit);
 
+  const previousLatest = latest;
+  latest = 'd'.repeat(40);
+  assert.equal((await services.list()).find((service) => service.name === 'api').git.latestCommit, previousLatest);
+  services.clearCommitChecks();
+  assert.equal((await services.list()).find((service) => service.name === 'api').git.pending, true);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal((await services.list()).find((service) => service.name === 'api').git.latestCommit, latest);
+
   invocationId = 'external-restart';
   api = (await services.list()).find((service) => service.name === 'api');
   assert.equal(api.git.runningCommit, null);

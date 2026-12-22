@@ -45,6 +45,7 @@ test('instances persist safely, restrict remote access and forward only service 
 
   for (const [method, route, allowed] of [
     ['GET', '/services', true], ['POST', '/services', true], ['POST', '/services/import', true],
+    ['POST', '/services/refresh-commits', true], ['GET', '/services/refresh-commits', false],
     ['DELETE', '/services/import', true], ['POST', '/services/app/restart', true],
     ['GET', '/services/app/logs', true], ['GET', '/units', true],
     ['GET', '/statistics', true], ['POST', '/statistics', false],
@@ -103,6 +104,8 @@ test('instances persist safely, restrict remote access and forward only service 
   await startServer(key);
   const bearer = { Authorization: `Bearer ${key}`, 'X-Requested-With': 'NodeAdmin' };
   assert.equal((await fetch(`${base}/api/services`, { headers: bearer })).status, 200);
+  assert.equal((await fetch(`${base}/api/services/refresh-commits`, { method: 'POST', headers: bearer })).status, 204);
+  assert.equal((await fetch(`${base}/api/services/refresh-commits`, { method: 'POST' })).status, 403);
   let statisticsResponse = await fetch(`${base}/api/statistics`);
   assert.equal(statisticsResponse.status, 401);
   statisticsResponse = await fetch(`${base}/api/statistics`, { headers: bearer });
@@ -139,6 +142,12 @@ test('instances persist safely, restrict remote access and forward only service 
   assert.deepEqual(await response.json(), {
     url: 'https://example.com/api/statistics',
     method: 'GET', authorization: `Bearer ${key}`, body: null,
+  });
+  response = await fetch(`${base}/api/instances/${first.id}/proxy/services/refresh-commits`, { method: 'POST', headers });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    url: 'https://example.com/api/services/refresh-commits',
+    method: 'POST', authorization: `Bearer ${key}`, body: {},
   });
   response = await fetch(`${base}/api/instances/${first.id}/proxy/services/app/restart?detail=1`, {
     method: 'POST', headers, body: JSON.stringify({ test: true }),

@@ -114,6 +114,7 @@ export function serviceRoute(method, pathname) {
   if (pathname === '/statistics') return method === 'GET';
   if (pathname === '/services') return method === 'GET' || method === 'POST';
   if (pathname === '/services/import' && method === 'POST') return true;
+  if (pathname === '/services/refresh-commits' && method === 'POST') return true;
   if (pathname === '/units') return method === 'GET';
   const match = /^\/services\/[a-z0-9][a-z0-9-]{0,62}(?:\/(repository|logs|readme|start|stop|restart|enable|disable|update))?$/.exec(pathname);
   if (!match) return false;
@@ -136,7 +137,8 @@ export async function request(entry, method, route, query, body) {
       },
       body: body === undefined ? undefined : JSON.stringify(body),
       redirect: 'error',
-      signal: AbortSignal.timeout(method === 'GET' && ['/services', '/statistics'].includes(route) ? 10000 : route.endsWith('/update') ? 30 * 60 * 1000 : 150000),
+      signal: AbortSignal.timeout((method === 'GET' && ['/services', '/statistics'].includes(route)) ||
+        (method === 'POST' && route === '/services/refresh-commits') ? 10000 : route.endsWith('/update') ? 30 * 60 * 1000 : 150000),
     });
     const chunks = [];
     let size = 0;
