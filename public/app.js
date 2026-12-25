@@ -216,9 +216,12 @@ async function refreshDashboard() {
     ]);
     const rows = [];
     const errors = [];
+    let differingServices = 0;
     results.forEach((result, index) => {
       if (result.status === 'fulfilled' && Array.isArray(result.value)) {
         rows.push(...result.value.map((svc) => renderRow(targets[index], svc)));
+        differingServices += result.value.filter(({ git }) =>
+          git?.runningCommit && git.latestCommit && git.runningCommit !== git.latestCommit).length;
       } else {
         errors.push(`${targets[index].name}: ${result.status === 'rejected' ? result.reason.message : 'Invalid service list'}`);
       }
@@ -228,6 +231,8 @@ async function refreshDashboard() {
     $('#empty').hidden = rows.length > 0 || errors.length > 0;
     $('#instance-errors').textContent = errors.join('; ');
     $('#instance-errors').hidden = errors.length === 0;
+    $('#update-notice').hidden = differingServices === 0;
+    $('#update-summary').textContent = `${differingServices} ${differingServices === 1 ? 'service is' : 'services are'} running a different commit than the latest.`;
   } catch (err) {
     toast(err.message);
   }

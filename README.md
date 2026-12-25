@@ -123,7 +123,11 @@ and imported services with a working directory. The NodeAdmin Linux user needs w
 to the checkout and permission to restart the unit. Use the repository field when adding a
 service, or clone it on the server first; this action does not clone repositories.
 
-Use **Bulk update** to select a GitHub repository and deployment branch across instances.
+When a service's known running commit differs from the latest, a **Service updates** notice
+appears above server resources. Use **Bulk update** there to select a GitHub repository and
+deployment branch across instances. Unknown running or latest commits do not trigger the notice;
+the Git commits column shows their status. A difference does not necessarily mean the service
+is behind the remote.
 HTTPS and SSH URLs for the same GitHub repository are grouped together. Services without a
 selected deployment branch are grouped by their current branch's configured upstream branch.
 Review the listed services and any exclusions before confirming. Each match is pulled, built

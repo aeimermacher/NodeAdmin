@@ -21,7 +21,6 @@
       <div>
         <button id="add-btn" class="primary">Add service</button>
         <button id="import-btn">Import existing</button>
-        <button id="bulk-update-btn">Bulk update</button>
         <button id="instances-btn">Instances</button>
         <button id="settings-btn">Settings</button>
         <button id="logout-btn">Log out</button>
@@ -29,6 +28,13 @@
     </header>
     <main>
       <p id="instance-errors" class="form-error" role="status" hidden></p>
+      <section id="update-notice" class="update-notice" aria-label="Service updates" hidden>
+        <div>
+          <strong>Service updates</strong>
+          <p id="update-summary" role="status"></p>
+        </div>
+        <button type="button" id="bulk-update-btn">Bulk update</button>
+      </section>
       <section aria-label="Server resource usage">
         <h2>Server resources</h2>
         <div id="statistics" class="statistics"></div>

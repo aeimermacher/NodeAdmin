@@ -128,3 +128,58 @@ test('bulk update groups targets by branch, reports exclusions and updates the l
   assert.match(element('#bulk-preview').children[1].textContent, /Updated and restarted/);
   assert.match(element('#bulk-preview').children[2].textContent, /Outcome unknown/);
 });
+
+test('update notice tracks known running differences across instances', async () => {
+  const elements = new Map();
+  function makeElement() {
+    return {
+      listeners: {},
+      addEventListener(type, handler) { this.listeners[type] = handler; },
+      append() {},
+      replaceChildren() {},
+    };
+  }
+  function element(selector) {
+    if (!elements.has(selector)) elements.set(selector, makeElement());
+    return elements.get(selector);
+  }
+  element('#import-form').scope = makeElement();
+  element('#import-form').instance = makeElement();
+  let local = [];
+  let remote = [];
+  const fetch = async (url) => {
+    if (url === '/api/me') return Response.json({ authenticated: false });
+    if (url === '/api/instances') return Response.json([{ id: 'one', name: 'One' }]);
+    if (url.endsWith('/statistics')) return Response.json({ cpu: null, memory: { percent: 0, used: 0, total: 1 }, disk: { percent: 0, used: 0, total: 1 } });
+    if (url.endsWith('/services')) return Response.json(url.includes('/one/') ? remote : local);
+    throw new Error(`Unexpected request: ${url}`);
+  };
+  const source = await fs.readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  const context = vm.createContext({
+    document: { querySelector: element, createElement: makeElement }, fetch,
+    setTimeout: () => 0, clearTimeout() {}, clearInterval() {},
+  });
+  vm.runInContext(source, context);
+  await new Promise((resolve) => setImmediate(resolve));
+  local = [
+    { name: 'unknown', git: { runningCommit: null, checkoutCommit: 'old', latestCommit: 'new' } },
+    { name: 'unchecked', git: { runningCommit: 'old', latestCommit: null } },
+    { name: 'current', git: { runningCommit: 'new', checkoutCommit: 'old', latestCommit: 'new' } },
+  ];
+  await vm.runInContext('refresh()', context);
+  assert.equal(element('#update-notice').hidden, true);
+
+  remote = [{ name: 'remote', git: { runningCommit: 'old', latestCommit: 'new' } }];
+  await vm.runInContext('refresh()', context);
+  assert.equal(element('#update-notice').hidden, false);
+  assert.match(element('#update-summary').textContent, /^1 service is /);
+
+  local.push({ name: 'local', git: { runningCommit: 'old', latestCommit: 'new' } });
+  await vm.runInContext('refresh()', context);
+  assert.match(element('#update-summary').textContent, /^2 services are /);
+
+  remote[0].git.runningCommit = 'new';
+  local.pop();
+  await vm.runInContext('refresh()', context);
+  assert.equal(element('#update-notice').hidden, true);
+});
