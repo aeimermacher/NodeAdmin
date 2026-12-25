@@ -173,12 +173,16 @@ app.get('/api/services/:name/repository', async (req, res) => {
   res.json(await services.repository(req.params.name));
 });
 
+app.get('/api/services/:name/deployment-target', async (req, res) => {
+  res.json(await services.serviceDeploymentTarget(req.params.name));
+});
+
 app.patch('/api/services/:name', async (req, res) => {
   res.json(await services.changeRepository(req.params.name, req.body ?? {}));
 });
 
 app.post('/api/services/:name/:action', async (req, res) => {
-  res.json(await services.action(req.params.name, req.params.action));
+  res.json(await services.action(req.params.name, req.params.action, req.body?.expectedTarget));
 });
 
 app.get('/api/services/:name/logs', async (req, res) => {

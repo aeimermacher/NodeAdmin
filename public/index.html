@@ -21,6 +21,7 @@
       <div>
         <button id="add-btn" class="primary">Add service</button>
         <button id="import-btn">Import existing</button>
+        <button id="bulk-update-btn">Bulk update</button>
         <button id="instances-btn">Instances</button>
         <button id="settings-btn">Settings</button>
         <button id="logout-btn">Log out</button>
@@ -41,6 +42,19 @@
       <p id="empty" class="muted" hidden>No services yet. Click "Add service" to register one.</p>
     </main>
   </section>
+
+  <dialog id="bulk-dialog" class="wide">
+    <h2>Bulk update</h2>
+    <p class="muted">Select a repository and branch to pull, build and restart matching services. Keep this page open until all updates finish.</p>
+    <label>Repository and branch <select id="bulk-target" disabled></select></label>
+    <p id="bulk-status" role="status"></p>
+    <div id="bulk-preview"></div>
+    <div id="bulk-errors" class="form-error"></div>
+    <div class="actions">
+      <button type="button" id="bulk-close">Close</button>
+      <button type="button" id="bulk-run" class="primary" disabled>Pull &amp; restart</button>
+    </div>
+  </dialog>
 
   <dialog id="instances-dialog">
     <h2>Instances</h2>

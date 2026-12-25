@@ -6,7 +6,7 @@ import { promisify } from 'node:util';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { checkoutCommit, cloneCheckout, latestCommit, pullCheckout, readCheckoutCommit, readRepository, setRepository } from '../src/git.js';
+import { checkoutCommit, cloneCheckout, deploymentTarget, latestCommit, pullCheckout, readCheckoutCommit, readRepository, setRepository } from '../src/git.js';
 
 function checkout({ dirty = '', url = 'https://github.com/owner/app.git', failure, remote = 'origin', remotes = ['origin'] } = {}) {
   const calls = [];
@@ -32,6 +32,15 @@ test('fetches the configured upstream and fast-forwards before returning', async
     ['merge', '--ff-only', '--no-overwrite-ignore', 'FETCH_HEAD'],
   ]);
   assert.ok(calls.every((call) => call.options.cwd === '/apps/api' && call.options.timeout === 120000));
+});
+
+test('deployment targets identify equivalent GitHub URLs and the effective branch', async () => {
+  for (const url of ['https://github.com/Owner/App.git', 'git@github.com:owner/app', 'ssh://git@github.com/OWNER/APP.git/']) {
+    const { run } = checkout({ url });
+    assert.deepEqual(await deploymentTarget('/apps/api', { run }), { repository: 'owner/app', branch: 'main' });
+    assert.deepEqual(await deploymentTarget('/apps/api', { run, branch: 'release/v1' }),
+      { repository: 'owner/app', branch: 'release/v1' });
+  }
 });
 
 test('private HTTPS credentials are scoped to fetch and never command arguments', async () => {

@@ -119,10 +119,10 @@ export function serviceRoute(method, pathname) {
   if (pathname === '/services/import' && method === 'POST') return true;
   if (pathname === '/services/refresh-commits' && method === 'POST') return true;
   if (pathname === '/units') return method === 'GET';
-  const match = /^\/services\/[a-z0-9][a-z0-9-]{0,62}(?:\/(repository|logs|readme|start|stop|restart|enable|disable|update))?$/.exec(pathname);
+  const match = /^\/services\/[a-z0-9][a-z0-9-]{0,62}(?:\/(repository|deployment-target|logs|readme|start|stop|restart|enable|disable|update))?$/.exec(pathname);
   if (!match) return false;
   if (!match[1]) return method === 'DELETE' || method === 'PATCH';
-  if (['repository', 'logs', 'readme'].includes(match[1])) return method === 'GET';
+  if (['repository', 'deployment-target', 'logs', 'readme'].includes(match[1])) return method === 'GET';
   return method === 'POST';
 }
 

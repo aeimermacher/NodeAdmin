@@ -13,6 +13,7 @@ test('refresh all checks every instance and reports individual failures', async 
         append() {},
         replaceChildren() {},
       });
+
     }
     return elements.get(selector);
   }
@@ -54,4 +55,76 @@ test('refresh all checks every instance and reports individual failures', async 
   assert.equal(button.disabled, false);
   assert.match(element('#toast').textContent, /One: Offline/);
   assert.ok(calls.includes('GET /api/instances/two/proxy/services'));
+});
+
+test('bulk update groups targets by branch, reports exclusions and updates the local console last', async () => {
+  const elements = new Map();
+  function makeElement() {
+    return {
+      listeners: {}, children: [], value: '',
+      addEventListener(type, handler) { this.listeners[type] = handler; },
+      append(...children) { this.children.push(...children); },
+      replaceChildren(...children) {
+        this.children = children;
+        if (children[0]?.value !== undefined) this.value = children[0].value;
+      },
+      showModal() { this.open = true; },
+      close() { this.open = false; },
+    };
+  }
+  function element(selector) {
+    if (!elements.has(selector)) elements.set(selector, makeElement());
+    return elements.get(selector);
+  }
+  element('#import-form').scope = makeElement();
+  element('#import-form').instance = makeElement();
+  const calls = [];
+  const services = {
+    local: [
+      { name: 'console', workingDirectory: '/console', isCurrentInstance: true },
+      { name: 'app', workingDirectory: '/app' },
+      { name: 'other-branch', workingDirectory: '/other' },
+    ],
+    one: [{ name: 'remote', workingDirectory: '/remote' }, { name: 'missing', workingDirectory: '/missing' }],
+  };
+  const fetch = async (url, options) => {
+    calls.push({ url, ...options });
+    if (url === '/api/me') return Response.json({ authenticated: false });
+    if (url === '/api/instances') return Response.json([{ id: 'one', name: 'One' }]);
+    if (url.endsWith('/statistics')) return Response.json({ cpu: null, memory: { percent: 0, used: 0, total: 1 }, disk: { percent: 0, used: 0, total: 1 } });
+    if (options.method === 'GET' && url.endsWith('/services')) return Response.json(services[url.includes('/one/') ? 'one' : 'local']);
+    if (url.endsWith('/deployment-target')) {
+      if (url.includes('/missing/')) return Response.json({ error: 'No Git remote configured' }, { status: 409 });
+      return Response.json({ repository: 'owner/app', branch: url.includes('/other-branch/') ? 'staging' : 'main' });
+    }
+    if (options.method === 'POST' && url.endsWith('/update')) {
+      if (url.includes('/remote/')) return Response.json({ error: 'Build failed' }, { status: 409 });
+      if (url.includes('/console/')) throw new TypeError('Connection lost');
+      return Response.json({ activeState: 'active' });
+    }
+    throw new Error(`Unexpected request: ${url}`);
+  };
+  const source = await fs.readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  vm.runInNewContext(source, {
+    document: { querySelector: element, createElement: makeElement }, fetch,
+    confirm: () => true, setTimeout: () => 0, clearTimeout() {}, clearInterval() {},
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  await element('#bulk-update-btn').listeners.click();
+  assert.equal(element('#bulk-target').children.length, 2);
+  assert.match(element('#bulk-errors').children[0].textContent, /missing.*No Git remote/);
+  assert.equal(element('#bulk-preview').children.length, 3);
+  await element('#bulk-run').listeners.click();
+  const updates = calls.filter((call) => call.url.endsWith('/update'));
+  assert.deepEqual(updates.map((call) => call.url), [
+    '/api/instances/one/proxy/services/remote/update',
+    '/api/services/app/update',
+    '/api/services/console/update',
+  ]);
+  for (const update of updates) {
+    assert.deepEqual(JSON.parse(update.body), { expectedTarget: { repository: 'owner/app', branch: 'main' } });
+  }
+  assert.match(element('#bulk-preview').children[0].textContent, /Failed: Build failed/);
+  assert.match(element('#bulk-preview').children[1].textContent, /Updated and restarted/);
+  assert.match(element('#bulk-preview').children[2].textContent, /Outcome unknown/);
 });

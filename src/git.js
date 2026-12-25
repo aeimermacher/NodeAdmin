@@ -168,6 +168,16 @@ async function target(git, branch, remote) {
   return { remote: remote ? validateRemote(remote) : await repositoryRemote(git), ref: `refs/heads/${validateBranch(branch)}` };
 }
 
+export async function deploymentTarget(workingDirectory, { branch = '', remote, run = exec } = {}) {
+  const { git } = gitRunner(workingDirectory, run);
+  const selected = await target(git, branch, remote);
+  const url = await git(['remote', 'get-url', selected.remote], 'Cannot read the upstream remote URL');
+  const { url: repository } = validateRepository(url);
+  const identity = repository.replace(/^(?:https:\/\/github\.com\/|ssh:\/\/git@github\.com\/|git@github\.com:)/, '')
+    .replace(/\/$/, '').replace(/\.git$/i, '').toLowerCase();
+  return { repository: identity, branch: selected.ref.slice('refs/heads/'.length) };
+}
+
 export async function latestCommit(workingDirectory, { run = exec, token, branch = '', remote } = {}) {
   const { git, env } = gitRunner(workingDirectory, run);
   const selected = await target(git, branch, remote);

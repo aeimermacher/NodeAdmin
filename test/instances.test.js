@@ -48,6 +48,7 @@ test('instances persist safely, restrict remote access and forward only service 
     ['POST', '/services/refresh-commits', true], ['GET', '/services/refresh-commits', false],
     ['DELETE', '/services/import', true], ['POST', '/services/app/restart', true],
     ['GET', '/services/app/logs', true], ['GET', '/units', true],
+    ['GET', '/services/app/deployment-target', true], ['POST', '/services/app/deployment-target', false],
     ['GET', '/statistics', true], ['POST', '/statistics', false],
     ['GET', '/settings/github', false], ['GET', '/instances', false],
     ['POST', '/services/app/unknown', false], ['GET', '/services/../instances', false],

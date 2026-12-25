@@ -123,6 +123,21 @@ and imported services with a working directory. The NodeAdmin Linux user needs w
 to the checkout and permission to restart the unit. Use the repository field when adding a
 service, or clone it on the server first; this action does not clone repositories.
 
+Use **Bulk update** to select a GitHub repository and deployment branch across instances.
+HTTPS and SSH URLs for the same GitHub repository are grouped together. Services without a
+selected deployment branch are grouped by their current branch's configured upstream branch.
+Review the listed services and any exclusions before confirming. Each match is pulled, built
+and restarted using its existing settings; its target is checked again before updating.
+Unreachable instances and services whose targets cannot be read are excluded and reported.
+Update every NodeAdmin instance first to enable this feature.
+
+Updates run one at a time from the open browser page; keep it open until they finish. Remote
+instances are processed before local services, and each NodeAdmin instance's own service is
+processed after its other services. Restarting NodeAdmin can interrupt its update response,
+so an outcome may be reported as unknown: check that service and its logs before retrying.
+Restarting the local console also ends the current login session. Failures do not stop the
+remaining updates; no automatic rollback is performed.
+
 Use **Edit** on an existing service to configure its GitHub repository URL, optional deployment
 branch (for example `staging`), and optional build command (for example `npm run build`).
 The selected branch is fetched from the remote shown in the editor; changing settings does

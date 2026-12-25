@@ -64,6 +64,13 @@ test('service creation and updates run Git before systemd and stop on Git failur
   assert.equal(api.git.runningCommit, null);
   assert.equal(api.git.checkoutCommit, head);
 
+  assert.deepEqual(await services.serviceDeploymentTarget('api'), { repository: 'owner/app', branch: 'main' });
+  calls.length = 0;
+  await assert.rejects(services.action('api', 'update', { repository: 'owner/app', branch: 'staging' }),
+    /Deployment target changed/);
+  assert.ok(calls.every((call) => call.command !== 'systemctl' && !call.args.includes('fetch')));
+  await assert.rejects(services.action('api', 'update', null), /Invalid expected deployment target/);
+
   for (const [name, expected] of [
     ['api', ['--no-ask-password', 'restart', 'api.service']],
     ['worker', ['--user', '--no-ask-password', 'restart', 'nodeadmin-worker.service']],
@@ -181,6 +188,7 @@ test('service creation and updates run Git before systemd and stop on Git failur
   const settings = await services.repository('api');
   assert.equal(settings.branch, 'staging');
   assert.equal(settings.buildCommand, 'npm run build');
+  assert.deepEqual(await services.serviceDeploymentTarget('api'), { repository: 'owner/app', branch: 'staging' });
   calls.length = 0;
   await services.list();
   await new Promise((resolve) => setImmediate(resolve));

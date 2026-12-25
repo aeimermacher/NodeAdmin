@@ -21,7 +21,7 @@ async function api(method, url, body) {
   }
   const isJson = res.headers.get('content-type')?.includes('application/json');
   const data = res.status === 204 ? null : isJson ? await res.json() : await res.text();
-  if (!res.ok) throw new Error(data?.error || res.statusText);
+  if (!res.ok) throw Object.assign(new Error(data?.error || res.statusText), { status: res.status });
   return data;
 }
 
@@ -252,6 +252,117 @@ $('#refresh-git-btn').addEventListener('click', async () => {
     button.disabled = false;
     button.textContent = 'Refresh all';
   }
+});
+
+let bulkGroups = new Map();
+let bulkRunning = false;
+let bulkDialogVersion = 0;
+
+function renderBulkPreview() {
+  const group = bulkGroups.get($('#bulk-target').value) || [];
+  $('#bulk-preview').replaceChildren(...group.map(({ instance, service }) =>
+    el('div', { textContent: `${instance.name} / ${service.name}${service.isCurrentInstance ? ' (NodeAdmin instance)' : ''}` })));
+  $('#bulk-run').disabled = bulkRunning || !group.length;
+}
+
+$('#bulk-update-btn').addEventListener('click', async () => {
+  const version = ++bulkDialogVersion;
+  bulkGroups = new Map();
+  $('#bulk-target').replaceChildren();
+  $('#bulk-target').disabled = true;
+  $('#bulk-run').disabled = true;
+  $('#bulk-errors').replaceChildren();
+  $('#bulk-preview').replaceChildren();
+  $('#bulk-status').textContent = 'Loading services and deployment targets...';
+  $('#bulk-dialog').showModal();
+  try {
+    const targets = [localInstance, ...sortedInstances(await api('GET', '/api/instances'))];
+    const lists = await Promise.allSettled(targets.map((instance) => api('GET', instancePath(instance, '/api/services'))));
+    const errors = [];
+    const services = [];
+    lists.forEach((result, index) => {
+      if (result.status === 'fulfilled' && Array.isArray(result.value)) {
+        for (const service of result.value) {
+          if (service.workingDirectory) services.push({ instance: targets[index], service });
+          else errors.push(`${targets[index].name} / ${service.name}: No working directory`);
+        }
+      } else {
+        errors.push(`${targets[index].name}: ${result.status === 'rejected' ? result.reason.message : 'Invalid service list'}`);
+      }
+    });
+    const results = await Promise.allSettled(services.map(({ instance, service }) =>
+      api('GET', instancePath(instance, `/api/services/${encodeURIComponent(service.name)}/deployment-target`))));
+    if (version !== bulkDialogVersion) return;
+    results.forEach((result, index) => {
+      const { instance, service } = services[index];
+      if (result.status === 'rejected' || typeof result.value?.repository !== 'string' || !result.value.repository ||
+          typeof result.value?.branch !== 'string' || !result.value.branch) {
+        errors.push(`${instance.name} / ${service.name}: ${result.status === 'rejected' ? result.reason.message : 'Invalid deployment target'}`);
+        return;
+      }
+      const target = { repository: result.value.repository, branch: result.value.branch };
+      const key = JSON.stringify(target);
+      if (!bulkGroups.has(key)) bulkGroups.set(key, []);
+      bulkGroups.get(key).push({ instance, service, target });
+    });
+    const keys = [...bulkGroups.keys()].sort((a, b) => a.localeCompare(b));
+    $('#bulk-target').replaceChildren(...keys.map((key) => {
+      const target = JSON.parse(key);
+      return el('option', { value: key, textContent: `${target.repository} — ${target.branch} (${bulkGroups.get(key).length})` });
+    }));
+    $('#bulk-target').disabled = keys.length === 0;
+    $('#bulk-status').textContent = keys.length ? 'Review the matching services before updating.' : 'No deployment targets available.';
+    $('#bulk-errors').replaceChildren(...errors.map((error) => el('div', { textContent: `Excluded: ${error}` })));
+    renderBulkPreview();
+  } catch (error) {
+    if (version === bulkDialogVersion) $('#bulk-status').textContent = `Could not load bulk updates: ${error.message}`;
+  }
+});
+
+$('#bulk-target').addEventListener('change', renderBulkPreview);
+$('#bulk-close').addEventListener('click', () => { if (!bulkRunning) $('#bulk-dialog').close(); });
+$('#bulk-dialog').addEventListener('close', () => { bulkDialogVersion++; });
+$('#bulk-dialog').addEventListener('cancel', (event) => { if (bulkRunning) event.preventDefault(); });
+$('#bulk-run').addEventListener('click', async () => {
+  const group = bulkGroups.get($('#bulk-target').value);
+  if (bulkRunning || !group?.length) return;
+  const target = group[0].target;
+  if (!confirm(`Pull ${target.repository} branch "${target.branch}", build and restart ${group.length} service(s)?`)) return;
+  bulkRunning = true;
+  $('#bulk-run').disabled = true;
+  $('#bulk-close').disabled = true;
+  $('#bulk-target').disabled = true;
+  const ordered = [...group].sort((a, b) =>
+    Number(!a.instance.id) - Number(!b.instance.id) ||
+    Number(Boolean(a.service.isCurrentInstance)) - Number(Boolean(b.service.isCurrentInstance)));
+  const results = ordered.map(({ instance, service }) => el('div', { textContent: `${instance.name} / ${service.name}: Waiting` }));
+  $('#bulk-preview').replaceChildren(...results);
+  for (const [index, { instance, service, target: expectedTarget }] of ordered.entries()) {
+    const label = `${instance.name} / ${service.name}`;
+    const key = actionKey(instance, service.name);
+    if (pendingActions.has(key)) {
+      results[index].textContent = `${label}: Skipped; another action is in progress`;
+      continue;
+    }
+    pendingActions.set(key, 'update');
+    results[index].textContent = `${label}: Pulling, building and restarting...`;
+    $('#bulk-status').textContent = `Updating ${index + 1} of ${ordered.length}...`;
+    try {
+      const status = await api('POST', instancePath(instance, `/api/services/${encodeURIComponent(service.name)}/update`), { expectedTarget });
+      results[index].textContent = status.activeState === 'active'
+        ? `${label}: Updated and restarted`
+        : `${label}: Restart requested; service is ${status.activeState}. Check logs.`;
+    } catch (error) {
+      results[index].textContent = `${label}: ${!error.status || error.status === 502 ? 'Outcome unknown; check service and logs. ' : 'Failed: '}${error.message}`;
+    } finally {
+      pendingActions.delete(key);
+    }
+  }
+  bulkRunning = false;
+  $('#bulk-status').textContent = 'Bulk update finished. Check the results below.';
+  $('#bulk-close').disabled = false;
+  $('#bulk-target').disabled = false;
+  refresh();
 });
 
 async function loadLogs() {

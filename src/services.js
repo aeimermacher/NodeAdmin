@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import MarkdownIt from 'markdown-it';
-import { checkoutCommit, cloneCheckout, latestCommit, pullCheckout, readCheckoutCommit, readRepository, setRepository, validateBranch } from './git.js';
+import { checkoutCommit, cloneCheckout, deploymentTarget, latestCommit, pullCheckout, readCheckoutCommit, readRepository, setRepository, validateBranch } from './git.js';
 
 const run = promisify(execFile);
 
@@ -212,7 +212,9 @@ export async function list() {
     ]);
     const runningCommit = currentStatus.activeState === 'active' && currentStatus.invocationId &&
       svc.runningCommit?.invocationId === currentStatus.invocationId ? svc.runningCommit.commit : null;
-    return { ...svc, status: currentStatus, git: { ...upstreamCommit(svc), ...checkout, runningCommit } };
+    const isCurrentInstance = Boolean((process.env.INVOCATION_ID && currentStatus.invocationId === process.env.INVOCATION_ID) ||
+      currentStatus.pid === process.pid);
+    return { ...svc, status: currentStatus, isCurrentInstance, git: { ...upstreamCommit(svc), ...checkout, runningCommit } };
   }));
 }
 
@@ -386,11 +388,20 @@ export function remove(name) {
   });
 }
 
-export function action(name, act) {
+export function action(name, act, expectedTarget) {
   return exclusive(async () => {
     if (!ACTIONS.has(act)) throw new HttpError(400, 'Unknown action');
     const svc = await findOrThrow(name);
     if (act === 'update') {
+      if (expectedTarget !== undefined) {
+        if (!expectedTarget || typeof expectedTarget.repository !== 'string' || typeof expectedTarget.branch !== 'string') {
+          throw new HttpError(400, 'Invalid expected deployment target');
+        }
+        const current = await deploymentTarget(svc.workingDirectory, { branch: svc.deploymentBranch, remote: svc.deploymentRemote });
+        if (current.repository !== expectedTarget.repository || current.branch !== expectedTarget.branch) {
+          throw new HttpError(409, 'Deployment target changed; refresh the bulk update list');
+        }
+      }
       await pullCheckout(svc.workingDirectory, { branch: svc.deploymentBranch, remote: svc.deploymentRemote });
       commitChecks.delete(`${svc.name}\0${svc.workingDirectory}`);
       await buildService(svc);
@@ -401,6 +412,11 @@ export function action(name, act) {
     await systemctl(svc.scope, act === 'update' ? 'restart' : act, svc.unit);
     return status(svc);
   });
+}
+
+export async function serviceDeploymentTarget(name) {
+  const svc = await findOrThrow(name);
+  return deploymentTarget(svc.workingDirectory, { branch: svc.deploymentBranch, remote: svc.deploymentRemote });
 }
 
 export async function repository(name) {
