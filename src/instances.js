@@ -114,6 +114,8 @@ export function remove(id) {
 }
 
 export function serviceRoute(method, pathname) {
+  if (pathname === '/os-updates') return method === 'GET' || method === 'POST';
+  if (pathname === '/os-updates/reboot') return method === 'POST';
   if (pathname === '/statistics') return method === 'GET';
   if (pathname === '/services') return method === 'GET' || method === 'POST';
   if (pathname === '/services/import' && method === 'POST') return true;
@@ -140,8 +142,8 @@ export async function request(entry, method, route, query, body) {
       },
       body: body === undefined ? undefined : JSON.stringify(body),
       redirect: 'error',
-      signal: AbortSignal.timeout((method === 'GET' && ['/services', '/statistics'].includes(route)) ||
-        (method === 'POST' && route === '/services/refresh-commits') ? 10000 : route.endsWith('/update') ? 30 * 60 * 1000 : 150000),
+      signal: AbortSignal.timeout((method === 'GET' && ['/services', '/statistics', '/os-updates'].includes(route)) ||
+        (method === 'POST' && route === '/services/refresh-commits') ? 10000 : route === '/os-updates' ? 24 * 60 * 60 * 1000 : route.endsWith('/update') ? 30 * 60 * 1000 : 150000),
     });
     const chunks = [];
     let size = 0;

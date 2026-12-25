@@ -37,6 +37,7 @@
       </section>
       <section aria-label="Server resource usage">
         <h2>Server resources</h2>
+        <button type="button" id="os-updates-btn">Server package updates</button>
         <div id="statistics" class="statistics"></div>
       </section>
       <table>
@@ -59,6 +60,17 @@
     <div class="actions">
       <button type="button" id="bulk-close">Close</button>
       <button type="button" id="bulk-run" class="primary" disabled>Pull &amp; restart</button>
+    </div>
+  </dialog>
+
+  <dialog id="os-updates-dialog" class="wide">
+    <h2>Server package updates</h2>
+    <p class="muted">Select servers to refresh package lists and upgrade installed packages. Services may restart. Keep this page open until all updates finish. Reboots are separate.</p>
+    <p id="os-updates-status" role="status"></p>
+    <div id="os-updates-list"></div>
+    <div class="actions">
+      <button type="button" id="os-updates-close">Close</button>
+      <button type="button" id="os-updates-run" class="primary" disabled>Update selected</button>
     </div>
   </dialog>
 

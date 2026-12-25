@@ -259,6 +259,122 @@ $('#refresh-git-btn').addEventListener('click', async () => {
   }
 });
 
+let osUpdateRunning = false;
+let osDialogVersion = 0;
+let osTargets = [];
+
+function renderOsTargets() {
+  $('#os-updates-list').replaceChildren(...osTargets.map((target) => {
+    const checkbox = el('input', {
+      type: 'checkbox', checked: target.selected, disabled: osUpdateRunning || !target.available,
+      onchange: (event) => {
+        target.selected = event.target.checked;
+        $('#os-updates-run').disabled = !osTargets.some((item) => item.selected && item.available);
+      },
+    });
+    const row = el('div', {},
+      el('label', { className: 'inline' }, checkbox, target.instance.name),
+      el('p', { className: target.error ? 'form-error' : 'muted', textContent: target.message }),
+    );
+    if (target.output) row.append(el('details', {},
+      el('summary', { textContent: 'Package manager output' }),
+      el('pre', { className: 'os-update-output', textContent: target.output }),
+    ));
+    if (target.rebootRequired) {
+      row.append(el('button', {
+        type: 'button', textContent: 'Reboot', disabled: osUpdateRunning || !target.available,
+        onclick: async () => {
+          if (!confirm(`Reboot ${target.instance.name}? All services on that server will be interrupted.`)) return;
+          osUpdateRunning = true;
+          renderOsTargets();
+          try {
+            await api('POST', instancePath(target.instance, '/api/os-updates/reboot'), {});
+            target.message = 'Reboot requested. The server may become unreachable.';
+            target.available = false;
+          } catch (error) {
+            target.message = `${!error.status || error.status >= 500 ? 'Outcome unknown; check the server. ' : 'Reboot failed: '}${error.message}`;
+            target.error = true;
+            if (!error.status || error.status >= 500) target.available = false;
+          } finally {
+            osUpdateRunning = false;
+            renderOsTargets();
+          }
+        },
+      }));
+    }
+    return row;
+  }));
+  $('#os-updates-run').disabled = osUpdateRunning || !osTargets.some((target) => target.selected && target.available);
+  $('#os-updates-close').disabled = osUpdateRunning;
+}
+
+$('#os-updates-btn').addEventListener('click', async () => {
+  const version = ++osDialogVersion;
+  osTargets = [];
+  renderOsTargets();
+  $('#os-updates-status').textContent = 'Checking servers...';
+  $('#os-updates-dialog').showModal();
+  try {
+    const targets = [localInstance, ...sortedInstances(await api('GET', '/api/instances'))];
+    const results = await Promise.allSettled(targets.map((instance) =>
+      api('GET', instancePath(instance, '/api/os-updates'))));
+    if (version !== osDialogVersion) return;
+    osTargets = targets.map((instance, index) => {
+      const result = results[index];
+      if (result.status === 'rejected') return {
+        instance, available: false, error: true, message: `Unavailable: ${result.reason.message}`,
+      };
+      const { busy, rebootRequired } = result.value || {};
+      if (typeof busy !== 'boolean' || typeof rebootRequired !== 'boolean') return {
+        instance, available: false, error: true, message: 'Unavailable: Invalid response',
+      };
+      return {
+        instance, available: !busy, selected: false, rebootRequired,
+        message: busy ? 'An OS operation is in progress.' : rebootRequired ? 'Reboot required.' : 'Ready.',
+      };
+    });
+    $('#os-updates-status').textContent = 'Select one or more available servers.';
+    renderOsTargets();
+  } catch (error) {
+    if (version === osDialogVersion) $('#os-updates-status').textContent = `Could not load servers: ${error.message}`;
+  }
+});
+
+$('#os-updates-close').addEventListener('click', () => { if (!osUpdateRunning) $('#os-updates-dialog').close(); });
+$('#os-updates-dialog').addEventListener('close', () => { osDialogVersion++; });
+$('#os-updates-dialog').addEventListener('cancel', (event) => { if (osUpdateRunning) event.preventDefault(); });
+$('#os-updates-run').addEventListener('click', async () => {
+  const selected = osTargets.filter((target) => target.selected && target.available)
+    .sort((a, b) => Number(!a.instance.id) - Number(!b.instance.id));
+  if (osUpdateRunning || !selected.length) return;
+  if (!confirm(`Upgrade installed packages on ${selected.map((target) => target.instance.name).join(', ')}? Services may restart.`)) return;
+  osUpdateRunning = true;
+  renderOsTargets();
+  for (const [index, target] of selected.entries()) {
+    $('#os-updates-status').textContent = `Updating ${index + 1} of ${selected.length}...`;
+    target.message = 'Updating package lists and upgrading packages...';
+    target.error = false;
+    renderOsTargets();
+    try {
+      const result = await api('POST', instancePath(target.instance, '/api/os-updates'), {});
+      if (typeof result?.rebootRequired !== 'boolean') throw new Error('Invalid response; check the server before retrying');
+      target.rebootRequired = result.rebootRequired;
+      target.output = result.output;
+      target.message = result.rebootRequired ? 'Update complete. Reboot required.' : 'Update complete. No reboot required.';
+    } catch (error) {
+      target.message = `${!error.status || error.status >= 500 ? 'Outcome unknown; check the server before retrying. ' : 'Update failed; packages may have changed. '}${error.message}`;
+      target.error = true;
+      if (!error.status || error.status >= 500) target.available = false;
+    }
+    target.selected = false;
+    renderOsTargets();
+  }
+  osUpdateRunning = false;
+  $('#os-updates-status').textContent = 'Updates finished. Check each result.';
+  renderOsTargets();
+  refresh();
+});
+
 let bulkGroups = new Map();
 let bulkRunning = false;
 let bulkDialogVersion = 0;

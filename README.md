@@ -72,7 +72,8 @@ sample. Disk usage is the current used and total space on the root filesystem, n
 Statistics appear even when an instance has no services. Update remote instances to see them.
 
 The API key grants service-management access, including the ability to run programs as the remote
-NodeAdmin user. It does not grant access to instance or GitHub credential settings. Keep keys
+NodeAdmin user, and OS update access when explicitly enabled below. It does not grant access to
+instance or GitHub credential settings. Keep keys
 private, use a different key for each remote, and restrict network access to trusted hosts. The
 main instance stores remote keys in plaintext in `data/instances.json` (or under `DATA_DIR`),
 with file mode `600` on Linux. Protect that directory and its backups. Saved remote keys are never
@@ -80,6 +81,42 @@ returned to the browser. Removing an instance only removes it from the main cons
 not revoke the key or alter remote services. To revoke or rotate a key, change or remove
 `NODEADMIN_API_KEY` on the remote, restart it, and remove and re-add the instance with the new key.
 The main console must itself be accessed over HTTPS or an SSH tunnel when entering keys.
+
+## Server package updates
+
+The **Server package updates** dialog can upgrade installed Ubuntu packages on selected
+instances, one server at a time (remote servers first). This is separate from service Git
+updates. Each server must run a NodeAdmin version with this feature and explicitly enable it.
+On that server, set `NODEADMIN_OS_UPDATES=1` in NodeAdmin's `.env`, restart NodeAdmin, and
+use `sudo visudo` to grant the NodeAdmin Linux user only the following exact commands.
+Replace `nodeadminuser` with the actual account name:
+
+```sudoers
+nodeadminuser ALL=(root) NOPASSWD: NOSETENV: /usr/bin/env DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get -o APT::Update::Error-Mode=any update
+nodeadminuser ALL=(root) NOPASSWD: NOSETENV: /usr/bin/env DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get -y -o Dpkg::Options::=--force-confold upgrade
+nodeadminuser ALL=(root) NOPASSWD: NOSETENV: /usr/bin/systemctl reboot
+```
+
+Omit the reboot rule if rebooting from the panel is not wanted. Do not grant unrestricted
+`sudo`, unrestricted `apt-get`, or wildcard arguments. With this feature enabled, anyone
+holding that instance's API key can install system packages and, if permitted by sudo,
+reboot the server. Treat that key and the NodeAdmin login as privileged system administrator
+credentials and restrict access accordingly.
+
+The action runs `apt-get update` followed by `apt-get upgrade`, non-interactively, keeping
+existing configuration files on conflicts. It does not perform a distribution upgrade or
+remove packages; packages requiring new dependencies can be held back. Review the package
+manager output (limited to the last 16,000 characters) and check the server afterward. Package scripts may restart services or
+otherwise disrupt workloads. There is no rollback. A failed operation may still have changed
+packages; resolve package-manager errors before retrying.
+
+A separate, individually confirmed **Reboot** button appears when Ubuntu's
+`/var/run/reboot-required` marker is present. It never reboots automatically. This marker
+may not reflect every reason to reboot. The browser coordinates bulk updates, so keep the page
+open. Configure reverse proxies to allow long-running requests; the NodeAdmin instance proxy
+times out after 24 hours. If the connection or NodeAdmin is interrupted, the operation's outcome may be unknown;
+check the host and package manager before retrying. Restarting NodeAdmin can interrupt an
+upgrade. The in-process operation lock is lost on restart; apt's own locks still apply.
 
 ## Adding a service
 

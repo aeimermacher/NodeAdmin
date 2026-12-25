@@ -6,6 +6,7 @@ import * as auth from './auth.js';
 import * as services from './services.js';
 import * as settings from './settings.js';
 import * as instances from './instances.js';
+import * as osUpdates from './os-updates.js';
 import { startMonitor } from './monitor.js';
 import { startStatistics, statistics } from './statistics.js';
 
@@ -150,6 +151,20 @@ app.post('/api/services/refresh-commits', (_req, res) => {
 app.get('/api/statistics', async (_req, res) => {
   res.set('Cache-Control', 'no-store');
   res.json(await statistics());
+});
+
+app.get('/api/os-updates', async (_req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json(await osUpdates.status());
+});
+
+app.post('/api/os-updates', async (_req, res) => {
+  res.json(await osUpdates.update());
+});
+
+app.post('/api/os-updates/reboot', async (_req, res) => {
+  await osUpdates.reboot();
+  res.status(204).end();
 });
 
 app.post('/api/services', async (req, res) => {

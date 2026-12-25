@@ -3,6 +3,65 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import vm from 'node:vm';
 
+test('server package updates run selected remotes first and offer separate confirmed reboots', async () => {
+  const elements = new Map();
+  function makeElement() {
+    return {
+      listeners: {}, children: [],
+      addEventListener(type, handler) { this.listeners[type] = handler; },
+      append(...children) { this.children.push(...children); },
+      replaceChildren(...children) { this.children = children; },
+      showModal() { this.open = true; },
+      close() { this.open = false; },
+    };
+  }
+  function element(selector) {
+    if (!elements.has(selector)) elements.set(selector, makeElement());
+    return elements.get(selector);
+  }
+  element('#import-form').scope = makeElement();
+  element('#import-form').instance = makeElement();
+  const calls = [];
+  let confirmed = true;
+  const fetch = async (url, options) => {
+    calls.push(`${options.method} ${url}`);
+    if (url === '/api/me') return Response.json({ authenticated: false });
+    if (url === '/api/instances') return Response.json([{ id: 'one', name: 'One' }]);
+    if (options.method === 'GET' && url.endsWith('/os-updates')) return Response.json({ busy: false, rebootRequired: false });
+    if (options.method === 'POST' && url.endsWith('/os-updates')) return Response.json({ rebootRequired: true, output: 'upgraded' });
+    if (url.endsWith('/os-updates/reboot')) return new Response(null, { status: 204 });
+    if (url.endsWith('/services')) return Response.json([]);
+    if (url.endsWith('/statistics')) return Response.json({ cpu: null, memory: { percent: 0, used: 0, total: 1 }, disk: { percent: 0, used: 0, total: 1 } });
+    throw new Error(`Unexpected request: ${url}`);
+  };
+  const source = await fs.readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  vm.runInNewContext(source, {
+    document: { querySelector: element, createElement: makeElement }, fetch,
+    confirm: () => confirmed, setTimeout: () => 0, clearTimeout() {}, clearInterval() {},
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  await element('#os-updates-btn').listeners.click();
+  for (const row of element('#os-updates-list').children) {
+    row.children[0].children[0].onchange({ target: { checked: true } });
+  }
+  confirmed = false;
+  await element('#os-updates-run').listeners.click();
+  assert.equal(calls.filter((call) => call.startsWith('POST')).length, 0);
+  confirmed = true;
+  await element('#os-updates-run').listeners.click();
+  assert.deepEqual(calls.filter((call) => call.startsWith('POST')), [
+    'POST /api/instances/one/proxy/os-updates', 'POST /api/os-updates',
+  ]);
+  const remote = element('#os-updates-list').children[1];
+  assert.equal(remote.children[1].textContent, 'Update complete. Reboot required.');
+  confirmed = false;
+  await remote.children[3].onclick();
+  assert.equal(calls.some((call) => call.endsWith('/reboot')), false);
+  confirmed = true;
+  await remote.children[3].onclick();
+  assert.ok(calls.includes('POST /api/instances/one/proxy/os-updates/reboot'));
+});
+
 test('refresh all checks every instance and reports individual failures', async () => {
   const elements = new Map();
   function element(selector) {

@@ -50,6 +50,9 @@ test('instances persist safely, restrict remote access and forward only service 
     ['GET', '/services/app/logs', true], ['GET', '/units', true],
     ['GET', '/services/app/deployment-target', true], ['POST', '/services/app/deployment-target', false],
     ['GET', '/statistics', true], ['POST', '/statistics', false],
+    ['GET', '/os-updates', true], ['POST', '/os-updates', true],
+    ['POST', '/os-updates/reboot', true], ['GET', '/os-updates/reboot', false],
+    ['DELETE', '/os-updates', false],
     ['GET', '/settings/github', false], ['GET', '/instances', false],
     ['POST', '/services/app/unknown', false], ['GET', '/services/../instances', false],
   ]) assert.equal(instances.serviceRoute(method, route), allowed, `${method} ${route}`);
@@ -86,9 +89,9 @@ test('instances persist safely, restrict remote access and forward only service 
   `;
   const preload = `data:text/javascript;base64,${Buffer.from(mockFetch).toString('base64')}`;
   const passwordHash = await hashPassword(password);
-  async function startServer(apiKey) {
+  async function startServer(apiKey, osUpdates = '') {
     child = spawn(process.execPath, ['--import', preload, 'src/server.js'], {
-      env: { ...process.env, HOST: '127.0.0.1', PORT: String(port), ADMIN_PASSWORD_HASH: passwordHash, NODEADMIN_API_KEY: apiKey },
+      env: { ...process.env, HOST: '127.0.0.1', PORT: String(port), ADMIN_PASSWORD_HASH: passwordHash, NODEADMIN_API_KEY: apiKey, NODEADMIN_OS_UPDATES: osUpdates },
       stdio: 'ignore',
     });
     for (let attempt = 0; attempt < 100; attempt++) {
@@ -123,6 +126,8 @@ test('instances persist safely, restrict remote access and forward only service 
   assert.equal((await fetch(`${base}/api/instances/local-key`)).status, 401);
   assert.equal((await fetch(`${base}/api/instances/local-key`, { headers: bearer })).status, 401);
   assert.equal((await fetch(`${base}/api/services`, { method: 'POST', headers: { Authorization: `Bearer ${key}` } })).status, 403);
+  assert.equal((await fetch(`${base}/api/os-updates`, { headers: bearer })).status, 403);
+  assert.equal((await fetch(`${base}/api/os-updates`, { method: 'POST', headers: bearer })).status, 403);
 
   const login = await fetch(`${base}/api/login`, {
     method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'NodeAdmin' },
@@ -144,6 +149,18 @@ test('instances persist safely, restrict remote access and forward only service 
     url: 'https://example.com/api/statistics',
     method: 'GET', authorization: `Bearer ${key}`, body: null,
   });
+  response = await fetch(`${base}/api/instances/${first.id}/proxy/os-updates`, { method: 'POST', headers });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    url: 'https://example.com/api/os-updates',
+    method: 'POST', authorization: `Bearer ${key}`, body: {},
+  });
+  response = await fetch(`${base}/api/instances/${first.id}/proxy/os-updates/reboot`, { method: 'POST', headers });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    url: 'https://example.com/api/os-updates/reboot',
+    method: 'POST', authorization: `Bearer ${key}`, body: {},
+  });
   response = await fetch(`${base}/api/instances/${first.id}/proxy/services/refresh-commits`, { method: 'POST', headers });
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), {
@@ -164,7 +181,7 @@ test('instances persist safely, restrict remote access and forward only service 
 
   child.kill();
   await new Promise((resolve) => child.once('exit', resolve));
-  await startServer('');
+  await startServer('', '1');
   const loginWithoutKey = await fetch(`${base}/api/login`, {
     method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'NodeAdmin' },
     body: JSON.stringify({ password }),
@@ -175,4 +192,12 @@ test('instances persist safely, restrict remote access and forward only service 
   });
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { apiKey: null });
+  response = await fetch(`${base}/api/os-updates`, {
+    headers: { Cookie: loginWithoutKey.headers.get('set-cookie').split(';')[0] },
+  });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  const osStatus = await response.json();
+  assert.equal(osStatus.busy, false);
+  assert.equal(typeof osStatus.rebootRequired, 'boolean');
 });
