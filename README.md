@@ -161,8 +161,9 @@ to the checkout and permission to restart the unit. Use the repository field whe
 service, or clone it on the server first; this action does not clone repositories.
 
 When a service's known running commit differs from the latest, a **Service updates** notice
-appears above server resources. Use **Bulk update** there to select a GitHub repository and
-deployment branch across instances. Unknown running or latest commits do not trigger the notice;
+appears above server resources, listing affected instances and services with a **Pull & restart**
+button for each. Use **Bulk update** there to select a GitHub repository and deployment branch
+across instances. Unknown running or latest commits do not trigger the notice;
 the Git commits column shows their status. A difference does not necessarily mean the service
 is behind the remote.
 HTTPS and SSH URLs for the same GitHub repository are grouped together. Services without a

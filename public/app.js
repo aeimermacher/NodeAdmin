@@ -216,12 +216,13 @@ async function refreshDashboard() {
     ]);
     const rows = [];
     const errors = [];
-    let differingServices = 0;
+    const differingServices = [];
     results.forEach((result, index) => {
       if (result.status === 'fulfilled' && Array.isArray(result.value)) {
         rows.push(...result.value.map((svc) => renderRow(targets[index], svc)));
-        differingServices += result.value.filter(({ git }) =>
-          git?.runningCommit && git.latestCommit && git.runningCommit !== git.latestCommit).length;
+        differingServices.push(...result.value.filter(({ git }) =>
+          git?.runningCommit && git.latestCommit && git.runningCommit !== git.latestCommit)
+          .map((service) => ({ instance: targets[index], service })));
       } else {
         errors.push(`${targets[index].name}: ${result.status === 'rejected' ? result.reason.message : 'Invalid service list'}`);
       }
@@ -231,8 +232,22 @@ async function refreshDashboard() {
     $('#empty').hidden = rows.length > 0 || errors.length > 0;
     $('#instance-errors').textContent = errors.join('; ');
     $('#instance-errors').hidden = errors.length === 0;
-    $('#update-notice').hidden = differingServices === 0;
-    $('#update-summary').textContent = `${differingServices} ${differingServices === 1 ? 'service is' : 'services are'} running a different commit than the latest.`;
+    $('#update-notice').hidden = differingServices.length === 0;
+    $('#update-summary').textContent = `${differingServices.length} ${differingServices.length === 1 ? 'service is' : 'services are'} running a different commit than the latest.`;
+    $('#update-services').replaceChildren(...differingServices.map(({ instance, service }) => {
+      const pending = pendingActions.get(actionKey(instance, service.name));
+      const label = `${instance.name} / ${service.name}`;
+      const button = el('button', {
+        type: 'button',
+        textContent: pending ? 'Action in progress...' : 'Pull & restart',
+        disabled: Boolean(pending) || !service.workingDirectory,
+        onclick: () => doAction(instance, service.name, 'update', service.deploymentBranch),
+      });
+      button.setAttribute('aria-label', `Pull and restart ${label}`);
+      return el('div', { className: 'update-service' },
+        el('span', { textContent: `${label}${service.deploymentBranch ? ` (${service.deploymentBranch})` : ''}` }),
+        button);
+    }));
   } catch (err) {
     toast(err.message);
   }

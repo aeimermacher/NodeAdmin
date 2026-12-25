@@ -192,10 +192,11 @@ test('update notice tracks known running differences across instances', async ()
   const elements = new Map();
   function makeElement() {
     return {
-      listeners: {},
+      listeners: {}, children: [], attributes: {},
       addEventListener(type, handler) { this.listeners[type] = handler; },
-      append() {},
-      replaceChildren() {},
+      append(...children) { this.children.push(...children); },
+      replaceChildren(...children) { this.children = children; },
+      setAttribute(name, value) { this.attributes[name] = value; },
     };
   }
   function element(selector) {
@@ -206,16 +207,27 @@ test('update notice tracks known running differences across instances', async ()
   element('#import-form').instance = makeElement();
   let local = [];
   let remote = [];
-  const fetch = async (url) => {
+  const updates = [];
+  let confirmed = false;
+  let confirmation;
+  let release;
+  const waitForUpdate = new Promise((resolve) => { release = resolve; });
+  const fetch = async (url, options) => {
     if (url === '/api/me') return Response.json({ authenticated: false });
     if (url === '/api/instances') return Response.json([{ id: 'one', name: 'One' }]);
     if (url.endsWith('/statistics')) return Response.json({ cpu: null, memory: { percent: 0, used: 0, total: 1 }, disk: { percent: 0, used: 0, total: 1 } });
+    if (url.endsWith('/update')) {
+      updates.push({ url, body: JSON.parse(options.body) });
+      await waitForUpdate;
+      return Response.json({ activeState: 'active' });
+    }
     if (url.endsWith('/services')) return Response.json(url.includes('/one/') ? remote : local);
     throw new Error(`Unexpected request: ${url}`);
   };
   const source = await fs.readFile(new URL('../public/app.js', import.meta.url), 'utf8');
   const context = vm.createContext({
     document: { querySelector: element, createElement: makeElement }, fetch,
+    confirm: (message) => { confirmation = message; return confirmed; },
     setTimeout: () => 0, clearTimeout() {}, clearInterval() {},
   });
   vm.runInContext(source, context);
@@ -228,14 +240,32 @@ test('update notice tracks known running differences across instances', async ()
   await vm.runInContext('refresh()', context);
   assert.equal(element('#update-notice').hidden, true);
 
-  remote = [{ name: 'remote', git: { runningCommit: 'old', latestCommit: 'new' } }];
+  remote = [{ name: 'remote', workingDirectory: '/app', deploymentBranch: 'staging', git: { runningCommit: 'old', latestCommit: 'new' } }];
   await vm.runInContext('refresh()', context);
   assert.equal(element('#update-notice').hidden, false);
   assert.match(element('#update-summary').textContent, /^1 service is /);
+  let notice = element('#update-services').children[0];
+  assert.equal(notice.children[0].textContent, 'One / remote (staging)');
+  assert.equal(notice.children[1].attributes['aria-label'], 'Pull and restart One / remote');
+  await notice.children[1].onclick();
+  assert.match(confirmation, /staging.*remote.*One/);
+  assert.equal(updates.length, 0);
 
-  local.push({ name: 'local', git: { runningCommit: 'old', latestCommit: 'new' } });
+  local.push({ name: 'local', workingDirectory: '/local', git: { runningCommit: 'old', latestCommit: 'new' } });
   await vm.runInContext('refresh()', context);
   assert.match(element('#update-summary').textContent, /^2 services are /);
+  assert.equal(element('#update-services').children[0].children[0].textContent, 'Local / local');
+
+  confirmed = true;
+  notice = element('#update-services').children[1];
+  const action = notice.children[1].onclick();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(element('#update-services').children[1].children[1].disabled, true);
+  assert.deepEqual(updates, [{ url: '/api/instances/one/proxy/services/remote/update', body: {} }]);
+  release();
+  await action;
+  await vm.runInContext('refresh()', context);
+  assert.equal(element('#update-services').children[1].children[1].disabled, false);
 
   remote[0].git.runningCommit = 'new';
   local.pop();
