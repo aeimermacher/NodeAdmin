@@ -289,7 +289,10 @@ function renderOsTargets() {
     });
     const row = el('div', {},
       el('label', { className: 'inline' }, checkbox, target.instance.name),
-      el('p', { className: target.error ? 'form-error' : 'muted', textContent: target.message }),
+      el('p', {
+        className: target.error ? 'form-error' : target.rebootRequired ? 'muted os-update-warning' : 'muted',
+        textContent: target.message,
+      }),
     );
     if (target.output) row.append(el('details', {},
       el('summary', { textContent: 'Package manager output' }),
