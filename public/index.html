@@ -29,12 +29,14 @@
     <main>
       <p id="instance-errors" class="form-error" role="status" hidden></p>
       <section id="update-notice" class="update-notice" aria-label="Service updates" hidden>
-        <div class="update-notice-content">
-          <strong>Service updates</strong>
-          <p id="update-summary" role="status"></p>
-          <div id="update-services"></div>
+        <div class="update-notice-header">
+          <div>
+            <strong>Service updates</strong>
+            <p id="update-summary" role="status"></p>
+          </div>
+          <button type="button" id="bulk-update-btn">Bulk update</button>
         </div>
-        <button type="button" id="bulk-update-btn">Bulk update</button>
+        <div id="update-services"></div>
       </section>
       <section aria-label="Server resource usage">
         <h2>Server resources</h2>

@@ -29,10 +29,11 @@ header {
 main { padding: 1.5rem; overflow-x: auto; }
 
 .update-notice { background: #fff3d6; border: 1px solid #eac57b; border-radius: 6px; padding: 0.75rem 1rem; margin-bottom: 1.5rem; }
-.update-notice:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; }
+.update-notice-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; }
 .update-notice p { margin: 0.25rem 0 0; }
-.update-notice-content { flex: 1 1 20rem; min-width: 0; }
-.update-service { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; margin-top: 0.5rem; overflow-wrap: anywhere; }
+#update-services { display: grid; gap: 0.5rem; margin-top: 0.75rem; max-width: 36rem; }
+.update-service { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; padding: 0.5rem 0.75rem; background: #fffaf0; border: 1px solid #eac57b; border-radius: 6px; }
+.update-service span { min-width: 0; overflow-wrap: anywhere; }
 
 .statistics { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-bottom: 1.5rem; }
 .statistics-card { background: var(--card); border: 1px solid var(--border); border-radius: 6px; padding: 0.75rem 1rem; min-width: 13rem; }
