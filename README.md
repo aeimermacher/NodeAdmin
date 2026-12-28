@@ -130,6 +130,12 @@ upgrade. The in-process operation lock is lost on restart; apt's own locks still
 - **Arguments**: space-separated
 - **Environment**: `KEY=value` per line
 
+For an OnNuviStock node, set `PLATFORM_NODE_ID` to the canonical UUID shown by
+HQ under **Administration > Nodes**. It is independent of `BACKUP_NODE_ID`;
+when updating an existing node, preserve its backup identity and encryption
+key. Restart the managed service after changing its environment so the new
+identity takes effect.
+
 Cloning does not install dependencies or run build steps. Prepare those separately before
 starting apps that require them (uncheck **Start now**). A clone failure does not register
 or start the service. If a later registration or start step fails, the cloned files remain;
