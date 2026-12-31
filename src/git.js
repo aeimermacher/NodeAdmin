@@ -212,15 +212,21 @@ export async function pullCheckout(workingDirectory, { run = exec, token, branch
     if (!localRefs.split(/\r?\n/).includes(ref)) {
       await git(['switch', '--no-overwrite-ignore', '--no-track', '-c', branch, 'FETCH_HEAD'],
         'Cannot create or switch to the selected branch; service was not restarted');
-      return;
+    } else {
+      await git(['merge-base', '--is-ancestor', ref, 'FETCH_HEAD'],
+        'Selected local branch is ahead of or diverges from upstream; reconcile it before updating');
+      await git(['switch', '--no-overwrite-ignore', '--no-guess', '--', branch],
+        'Cannot switch to the selected branch; service was not restarted');
     }
-    await git(['merge-base', '--is-ancestor', ref, 'FETCH_HEAD'],
-      'Selected local branch is ahead of or diverges from upstream; reconcile it before updating');
-    await git(['switch', '--no-overwrite-ignore', '--no-guess', '--', branch],
-      'Cannot switch to the selected branch; service was not restarted');
   } else {
     await git(['merge-base', '--is-ancestor', 'HEAD', 'FETCH_HEAD'],
       'Local history is ahead of or diverges from upstream; reconcile it before updating');
   }
   await git(['merge', '--ff-only', '--no-overwrite-ignore', 'FETCH_HEAD'], 'Git fast-forward failed; service was not restarted');
+  if (branch) {
+    await git(['config', `branch.${branch}.remote`, selected.remote],
+      'Cannot configure the selected branch upstream remote; service was not restarted');
+    await git(['config', `branch.${branch}.merge`, ref],
+      'Cannot configure the selected branch upstream branch; service was not restarted');
+  }
 }

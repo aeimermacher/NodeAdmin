@@ -230,6 +230,14 @@ test('selected branch is validated and used for remote status checks', async () 
   assert.deepEqual(calls.at(-1).args.slice(-2), ['origin', 'refs/heads/staging']);
 });
 
+test('upstream configuration failures reject the deployment without exposing Git output', async () => {
+  for (const key of ['remote', 'merge']) {
+    const { run } = checkout({ failure: `branch.Staging.${key}` });
+    await assert.rejects(pullCheckout('/apps/api', { run, token: '', branch: 'Staging', remote: 'origin' }),
+      (error) => error.status === 409 && /Cannot configure/.test(error.message) && !error.message.includes('secret'));
+  }
+});
+
 test('checkout diagnostics distinguish metadata, ownership and permission failures without exposing stderr', async () => {
   for (const [stderr, status, message] of [
     ['fatal: not a git repository; secret', 400, /not a Git checkout/],
@@ -335,7 +343,7 @@ test('a real initial clone checks out files and configures the default branch up
   }
 });
 
-test('Staging → main → Staging preserves upstreams for subsequent deployments and rejects unsafe updates', async (context) => {
+test('Staging -> main -> Staging preserves upstreams for subsequent deployments and rejects unsafe updates', async (context) => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'nodeadmin-branch-'));
   context.after(() => fs.rm(directory, { recursive: true, force: true }));
   const exec = promisify(execFile);

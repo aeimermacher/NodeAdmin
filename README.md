@@ -192,6 +192,9 @@ The selected branch is fetched from the remote shown in the editor; changing set
 not switch branches or deploy. A blank branch preserves the existing upstream behavior.
 An existing local branch must be an ancestor of the selected remote branch; NodeAdmin never
 resets or discards local commits. A missing local branch is created from the fetched branch.
+After a successful update with a selected branch, its upstream is configured to match the
+selected remote branch, including for existing local branches. Later deployments with a
+blank branch use that upstream.
 Changing branches affects every service using that checkout.
 The build command runs through `/bin/sh` as the NodeAdmin user in the working directory,
 with a 10-minute timeout. It receives PATH, HOME, USER, LOGNAME, SHELL, LANG, LC_ALL and TMPDIR
