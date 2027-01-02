@@ -54,6 +54,7 @@ button.danger { color: var(--bad); }
 table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--border); }
 th, td { text-align: left; padding: 0.6rem 0.8rem; border-bottom: 1px solid var(--border); vertical-align: middle; }
 th { font-size: 0.8rem; text-transform: uppercase; color: var(--muted); }
+#services tr:nth-child(even) { background: var(--bg); }
 
 .row-actions { white-space: nowrap; }
 .row-actions button { margin-right: 0.25rem; }
