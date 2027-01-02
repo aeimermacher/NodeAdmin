@@ -97,7 +97,8 @@ nodeadminuser ALL=(root) NOPASSWD: NOSETENV: /usr/bin/env DEBIAN_FRONTEND=nonint
 nodeadminuser ALL=(root) NOPASSWD: NOSETENV: /usr/bin/systemctl reboot
 ```
 
-Omit the reboot rule if rebooting from the panel is not wanted. Do not grant unrestricted
+Omit the reboot rule if rebooting from NodeAdmin is not wanted; automatic reboot attempts
+will then fail. Do not grant unrestricted
 `sudo`, unrestricted `apt-get`, or wildcard arguments. With this feature enabled, anyone
 holding that instance's API key can install system packages and, if permitted by sudo,
 reboot the server. Treat that key and the NodeAdmin login as privileged system administrator
@@ -110,9 +111,22 @@ manager output (limited to the last 16,000 characters) and check the server afte
 otherwise disrupt workloads. There is no rollback. A failed operation may still have changed
 packages; resolve package-manager errors before retrying.
 
-A separate, individually confirmed **Reboot** button appears when Ubuntu's
-`/var/run/reboot-required` marker is present. It never reboots automatically. This marker
-may not reflect every reason to reboot. The browser coordinates bulk updates, so keep the page
+Enabling OS updates also schedules an automatic update on that instance every day at 02:00,
+and an automatic reboot at 03:00 on Monday (after Sunday night) if Ubuntu's
+`/var/run/reboot-required` marker is present. Times use each server's local time zone.
+Enabled instances run independently and may update or reboot simultaneously. NodeAdmin must
+be running at the scheduled minute; missed runs are not made up later. If a manual OS
+operation is already in progress, the scheduled operation fails without retrying. An
+ongoing scheduled operation delays the next one until it finishes, but only within its
+scheduled minute. Each scheduled operation is
+attempted at most once per local date, including across NodeAdmin restarts. Failures are
+logged to NodeAdmin's journal and are not retried automatically that day; inspect it with
+`journalctl --user -u nodeadmin`. The schedule state is stored in
+`data/os-update-schedule.json` (or under `DATA_DIR`); do not remove it during a scheduled
+minute. Run only one NodeAdmin process per server with OS updates enabled.
+
+A separate, individually confirmed **Reboot** button also appears when the marker is present.
+The marker may not reflect every reason to reboot. The browser coordinates manual bulk updates, so keep the page
 open. Configure reverse proxies to allow long-running requests; the NodeAdmin instance proxy
 times out after 24 hours. If the connection or NodeAdmin is interrupted, the operation's outcome may be unknown;
 check the host and package manager before retrying. Restarting NodeAdmin can interrupt an

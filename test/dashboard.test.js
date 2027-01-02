@@ -27,7 +27,9 @@ test('server package updates run selected remotes first and offer separate confi
     calls.push(`${options.method} ${url}`);
     if (url === '/api/me') return Response.json({ authenticated: false });
     if (url === '/api/instances') return Response.json([{ id: 'one', name: 'One' }]);
-    if (options.method === 'GET' && url.endsWith('/os-updates')) return Response.json({ busy: false, rebootRequired: false });
+    if (options.method === 'GET' && url.endsWith('/os-updates')) return Response.json({
+      busy: false, rebootRequired: false, ...(url === '/api/os-updates' ? { automaticSchedule: true } : {}),
+    });
     if (options.method === 'POST' && url.endsWith('/os-updates')) return Response.json({ rebootRequired: true, output: 'upgraded' });
     if (url.endsWith('/os-updates/reboot')) return new Response(null, { status: 204 });
     if (url.endsWith('/services')) return Response.json([]);
@@ -41,6 +43,8 @@ test('server package updates run selected remotes first and offer separate confi
   });
   await new Promise((resolve) => setImmediate(resolve));
   await element('#os-updates-btn').listeners.click();
+  assert.match(element('#os-updates-list').children[0].children[2].textContent, /daily at 02:00.*Monday at 03:00/);
+  assert.equal(element('#os-updates-list').children[1].children.length, 2);
   for (const row of element('#os-updates-list').children) {
     row.children[0].children[0].onchange({ target: { checked: true } });
   }

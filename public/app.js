@@ -294,6 +294,10 @@ function renderOsTargets() {
         textContent: target.message,
       }),
     );
+    if (target.automaticSchedule) row.append(el('p', {
+      className: 'muted',
+      textContent: 'Automatic updates daily at 02:00; reboot if required Monday at 03:00 (server local time).',
+    }));
     if (target.output) row.append(el('details', {},
       el('summary', { textContent: 'Package manager output' }),
       el('pre', { className: 'os-update-output', textContent: target.output }),
@@ -347,7 +351,7 @@ $('#os-updates-btn').addEventListener('click', async () => {
         instance, available: false, error: true, message: 'Unavailable: Invalid response',
       };
       return {
-        instance, available: !busy, selected: false, rebootRequired,
+        instance, available: !busy, selected: false, rebootRequired, automaticSchedule: result.value.automaticSchedule === true,
         message: busy ? 'An OS operation is in progress.' : rebootRequired ? 'Reboot required.' : 'Ready.',
       };
     });

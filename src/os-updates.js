@@ -47,7 +47,7 @@ export async function status({ access = fs.access } = {}) {
     if (error.code !== 'ENOENT') throw error;
     rebootRequired = false;
   }
-  return { busy, rebootRequired };
+  return { busy, rebootRequired, automaticSchedule: true };
 }
 
 export function update({ execute = run } = {}) {
@@ -62,5 +62,14 @@ export function update({ execute = run } = {}) {
 export function reboot({ execute = run } = {}) {
   return exclusive(async () => {
     await execute(['/usr/bin/systemctl', 'reboot']);
+  });
+}
+
+export function rebootIfRequired({ execute = run, access = fs.access } = {}) {
+  return exclusive(async () => {
+    const { rebootRequired } = await status({ access });
+    if (!rebootRequired) return false;
+    await execute(['/usr/bin/systemctl', 'reboot']);
+    return true;
   });
 }

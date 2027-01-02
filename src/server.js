@@ -7,6 +7,7 @@ import * as services from './services.js';
 import * as settings from './settings.js';
 import * as instances from './instances.js';
 import * as osUpdates from './os-updates.js';
+import { startOsUpdateScheduler } from './os-update-scheduler.js';
 import { startMonitor } from './monitor.js';
 import { startStatistics, statistics } from './statistics.js';
 
@@ -222,4 +223,5 @@ app.listen(PORT, HOST, () => {
   console.log(`NodeAdmin listening on http://${HOST}:${PORT}`);
   startStatistics();
   startMonitor();
+  startOsUpdateScheduler();
 });
